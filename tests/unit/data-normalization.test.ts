@@ -71,10 +71,10 @@ describe('Data Normalization & Drift Elimination', () => {
     const resolved = unlinkedDiy.smsId ? mockQuickSms.find(s => s.id === unlinkedDiy.smsId)?.text : undefined;
     expect(resolved).toBeUndefined();
 
-    // Verify Hakikisha in default config is unlinked (no SMS template attached)
+    // Hakikisha has its own SMS
     const hakikishaDiy = reversalType?.diyActions?.find(d => d.id === 'diy_hakikisha');
     expect(hakikishaDiy).toBeDefined();
-    expect(hakikishaDiy?.smsId).toBeUndefined();
+    expect(defaultConfig.quickSmsTemplates.find(s => s.id === hakikishaDiy?.smsId)?.text).toContain('select No to stop the transaction');
   });
 
   it('preserves Quick SMS templates and DIY links across Schema v2 Export & Import', () => {

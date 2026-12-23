@@ -3,22 +3,33 @@
  * Vetting Notepad — Chrome Extension Controller
  * Ultra-compact, fast, KISS, lightweight.
  */
+import { MIN_WINDOW_WIDTH } from './lib/window-size.js';
 import defaultConfig from './safaricom-vetting-config.json';
 import { AppDialog, DEFAULT_KEYBOARD_SHORTCUTS } from './lib/dialog.js';
-import {
-  DEFAULT_BREAK_SCHEDULE,
-  calculateBreakState,
-  formatActiveBreakDisplay,
-  formatTimeRange,
-  formatShiftEndTime,
-  parseTimeToDate
-} from './lib/break-timer.js';
+import { CallTracker, V360_CALLER, V360_HELLO, callHash, callerNumber, isNumberQuestion, isPageReport, sameIdNumber } from './lib/caller.js';
+import { StatsBook, type Count, type StatNames } from './lib/stats.js';
+import { StatsView } from './lib/stats-view.js';
+import { tileSpans } from './lib/decline-rows.js';
+import { QuickButton, readPlace } from './lib/quick-button.js';
+import { QuickNotes } from './lib/quick-notes.js';
+import { freshTemplate, updateTemplates } from './lib/sms-upgrade.js';
+import { MessageLine, copiedMessage } from './lib/message-line.js';
+import { pasteProblem } from './lib/paste-check.js';
 import { attachAutoExpand } from './lib/multiline.js';
 import { escapeHtml, escapeRegExp, uid, getAppVersion } from './lib/utils.js';
-import { SmartCallPad, migrateCallpadStorage } from './lib/callpad.js';
+import { SmartCallPad, migrateCallpadStorage, readPads } from './lib/callpad.js';
+import { DEFAULT_MAX_SECONDARY, groupStatus, tallySecondary } from './lib/tally.js';
+import { ContactsView } from './lib/contacts-view.js';
+import { mergeBook, readBook } from './lib/contacts.js';
+import { buildNote, declinedBy, labelMain, noteResult, type NoteInput } from './lib/note.js';
+import { V360_LINK, isV360Message, hintText, saidText, isView360Url, resolveRef, sameNumber, unavailableReason, verdict, type V360Snapshot } from './lib/view360.js';
+import { cleanPhone, expectedLength, isFullLength, lengthState } from './lib/field-length.js';
+import { sortTypes, upgradeTypes } from './lib/config-upgrade.js';
 import { parseVettingText, isVettingClipboardText, parseMpesaTxnText, resolveMpesaPastedFieldValue } from './lib/parser.js';
 import { initShortcuts } from './lib/shortcuts.js';
-import { RichNotepad, writeDualClipboard, calculateNoteStats } from './lib/notepad.js';
+import { RichNotepad, htmlForCopy, writeDualClipboard } from './lib/notepad.js';
+import { NotesBox } from './lib/notes-box.js';
+import { editedLong, isEmptyNote, noteName, readNotes } from './lib/notes.js';
 import {
   buildExportPayload,
   validateImportPayload,
@@ -28,7 +39,7 @@ import {
 } from './lib/exporter.js';
 import 'quill/dist/quill.snow.css';
 import './panel.css';
-import type { VettingField, VettingType } from './types/index.js';
+import type { NoteItem, VettingField, VettingType } from './types/index.js';
 import { logger } from './lib/logger.js';
 import { renderIcon, initIcons } from './lib/icons.js';
 import {
@@ -40,13 +51,6 @@ import {
   purgeVarFromHistory,
   migrateLegacyVars
 } from './lib/var-history.js';
-
-function renderBreakIcon(icon: string, size = 13): string {
-  if (icon === 'coffee' || icon === '☕') return renderIcon('Coffee', { size });
-  if (icon === 'utensils' || icon === 'lunch' || icon === '🍱') return renderIcon('Utensils', { size });
-  if (icon === 'flag' || icon === 'done' || icon === '🏁') return renderIcon('Flag', { size });
-  return renderIcon('Coffee', { size });
-}
 
 const morphTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
 const copyFeedbackTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
@@ -71,20 +75,23 @@ const Storage = {
       return fallback;
     }
   },
+  /** Says whether it was saved. */
   async set(key, value) {
     if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
       try {
         await chrome.storage.local.set({ [key]: value });
-        return;
+        return true;
       } catch (e) {
         logger.captureError('storage', e, { action: 'set', key });
       }
-      return;
+      return false;
     }
     try {
       localStorage.setItem(key, JSON.stringify(value));
+      return true;
     } catch (e) {
       logger.captureError('storage', e, { action: 'set-localStorage', key });
+      return false;
     }
   },
   async setMultiple(obj) {
@@ -151,7 +158,6 @@ const Storage = {
   let callAttempt = 1;
   let notes = [];
 let activeNoteId = null;
-let noteSelectComponent = null;
 let typeSelectComponent = null;
 let saveNotesTimer = null;
 
@@ -159,19 +165,12 @@ let activeTypeId = null;
 let savedComments = [];
 let formValues = {};
 let itemStatus = {};
-let previewOpen = false;
 let autoClearTimer = null;
 let autoClearSeconds = 0;
 let clearCallpadOnClear = false;
 let quickSmsSearchQuery = '';
 
 const curType = () => types.find(t => t.id === activeTypeId) || types[0] || null;
-const curComments = () => {
-  const t = curType();
-  if (!t) return [];
-  if (!Array.isArray(t.comments)) t.comments = [];
-  return t.comments;
-};
 const curValues = () => {
   const tId = activeTypeId || (types[0] ? types[0].id : 'default');
   return formValues[tId] || (formValues[tId] = {});
@@ -180,6 +179,31 @@ const curStatus = () => {
   const tId = activeTypeId || (types[0] ? types[0].id : 'default');
   return itemStatus[tId] || (itemStatus[tId] = {});
 };
+
+/** Customer details sent from View 360. Kept in memory only: never stored or logged, and dropped on Clear. */
+let view360: V360Snapshot | null = null;
+/** Vetting types already filled from the current customer, so a field the agent empties stays empty. */
+let filledTypes = new Set<string>();
+/** Fields the agent marked by hand. Automatic pass/fail leaves these alone. */
+let manualStatus: Record<string, Record<string, boolean>> = {};
+const markManual = (id: string) => {
+  if (activeTypeId) (manualStatus[activeTypeId] ??= {})[id] = true;
+};
+
+/** The calling number, which is the same in every vetting type. */
+let callingNumber = '';
+/** The calling number as it was filled in for the agent. Once they change it, it is theirs and is not replaced. */
+let autoNumber = '';
+const calls = new CallTracker();
+/** The call that the answers in the form belong to. */
+let formCall = 0;
+/** The ID number of the customer open in View 360, for comparing only. */
+let shownId = '';
+/** The ID numbers typed in the form, and who was open in View 360 at that time. */
+let typedIds = '';
+let typedWhileShown = '';
+/** What each type held when it was last copied. */
+let copiedForms: Record<string, string> = {};
 
 let fillingOrders: Record<string, string[]> = {};
 const curFillingOrder = () => {
@@ -193,10 +217,6 @@ const recordFillingOrder = (id: string) => {
     order.push(id);
   }
 };
-const resetFillingOrder = (tId?: string) => {
-  const targetId = tId || activeTypeId || (types[0] ? types[0].id : 'default');
-  fillingOrders[targetId] = [];
-};
 
 function applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', theme);
@@ -206,7 +226,6 @@ function applyTheme(theme) {
 
 const saveTypes = () => { Storage.setMultiple({ 'vpad.types': types, 'vpad.active': activeTypeId }); };
 const saveSettings = () => { Storage.set('vpad.settings', settings); };
-const saveComments = () => { saveTypes(); };
 
 /* ==========================================================================
    Reusable CreatableSelect Component
@@ -405,143 +424,14 @@ class CreatableSelect {
 }
 
 /* ==========================================================================
-   Static Topbar Alert Banner with Shake Effect
+   Message Line
    ========================================================================== */
-const topBanner = document.getElementById('topBanner');
-const topBannerMsg = document.getElementById('topBannerMsg');
-const topBannerBtn = document.getElementById('topBannerBtn');
-const topBannerClose = document.getElementById('topBannerClose');
-const topBannerProgress = document.getElementById('topBannerProgress');
-
-let bannerTimer = null;
-let bannerRemainingMs = 0;
-let bannerTotalDurationMs = 0;
-let bannerStartTime = 0;
-let isBannerHovered = false;
+const messages = new MessageLine(document.getElementById('msgLine'), () => document.getElementById('quickDock')?.getBoundingClientRect());
 
 function showBanner(message, actionLabel = null, actionCallback = null, durationMs = 3500, type = 'info') {
-  if (!topBanner) return;
-  if (bannerTimer) {
-    clearTimeout(bannerTimer);
-    bannerTimer = null;
-  }
-
-  bannerRemainingMs = durationMs;
-  bannerTotalDurationMs = durationMs;
-  bannerStartTime = Date.now();
-
-  topBanner.className = `top-banner banner-${type}`;
-  topBanner.title = message;
-  topBannerMsg.textContent = message;
-  topBannerMsg.title = message;
-
-  if (actionLabel && actionCallback) {
-    topBannerBtn.style.display = 'inline-block';
-    topBannerBtn.textContent = actionLabel;
-    topBannerBtn.onclick = (e) => {
-      e.stopPropagation();
-      actionCallback();
-      hideBanner();
-    };
-  } else {
-    topBannerBtn.style.display = 'none';
-  }
-
-  topBanner.style.display = 'flex';
-  topBanner.style.animation = 'none';
-  void topBanner.offsetWidth; // trigger reflow for smooth animation
-  if (type === 'danger' || type === 'error') {
-    topBanner.style.animation = 'bannerShake 0.35s ease-in-out';
-  } else if (type === 'warn' || type === 'warning') {
-    topBanner.style.animation = 'bannerPop 0.22s ease-out';
-  } else {
-    topBanner.style.animation = 'bannerSlideIn 0.22s cubic-bezier(0.16, 1, 0.3, 1)';
-  }
-
-  if (topBannerProgress) {
-    if (durationMs > 0) {
-      topBannerProgress.style.display = 'block';
-      topBannerProgress.style.transition = 'none';
-      topBannerProgress.style.transform = 'scaleX(1)';
-      void topBannerProgress.offsetWidth;
-      topBannerProgress.style.transition = `transform ${durationMs}ms linear`;
-      topBannerProgress.style.transform = 'scaleX(0)';
-    } else {
-      topBannerProgress.style.display = 'none';
-    }
-  }
-
-  if (durationMs > 0 && !isBannerHovered) {
-    bannerTimer = setTimeout(() => {
-      hideBanner();
-    }, durationMs);
-  }
-}
-
-function hideBanner() {
-  if (!topBanner) return;
-  topBanner.classList.remove('is-expanded');
-  if (bannerTimer) {
-    clearTimeout(bannerTimer);
-    bannerTimer = null;
-  }
-  bannerRemainingMs = 0;
-  if (topBannerProgress) {
-    topBannerProgress.style.transition = 'none';
-    topBannerProgress.style.transform = 'scaleX(0)';
-    topBannerProgress.style.display = 'none';
-  }
-  topBanner.style.display = 'none';
-}
-
-if (topBanner) {
-  topBanner.addEventListener('mouseenter', () => {
-    isBannerHovered = true;
-    if (bannerTimer && bannerRemainingMs > 0) {
-      const elapsed = Date.now() - bannerStartTime;
-      bannerRemainingMs = Math.max(0, bannerRemainingMs - elapsed);
-      clearTimeout(bannerTimer);
-      bannerTimer = null;
-      if (topBannerProgress && bannerTotalDurationMs > 0) {
-        const remainingScale = Math.max(0, bannerRemainingMs / bannerTotalDurationMs);
-        topBannerProgress.style.transition = 'none';
-        topBannerProgress.style.transform = `scaleX(${remainingScale})`;
-      }
-    }
-  });
-
-  topBanner.addEventListener('mouseleave', () => {
-    isBannerHovered = false;
-    if (topBanner.style.display !== 'none' && bannerRemainingMs > 0) {
-      bannerStartTime = Date.now();
-      const resumeMs = Math.max(800, bannerRemainingMs);
-      if (topBannerProgress) {
-        void topBannerProgress.offsetWidth;
-        topBannerProgress.style.transition = `transform ${resumeMs}ms linear`;
-        topBannerProgress.style.transform = 'scaleX(0)';
-      }
-      bannerTimer = setTimeout(() => {
-        hideBanner();
-      }, resumeMs);
-    }
-  });
-}
-
-if (topBannerMsg) {
-  topBannerMsg.addEventListener('click', (e) => {
-    e.stopPropagation();
-    topBanner?.classList.toggle('is-expanded');
-  });
-}
-
-if (topBannerClose) {
-  topBannerClose.onclick = () => {
-    if (autoClearTimer) {
-      stopAutoClear();
-    } else {
-      hideBanner();
-    }
-  };
+  const actions = actionLabel && actionCallback ? [{ label: actionLabel, run: actionCallback }] : [];
+  const tone = type === 'warning' ? 'warn' : type === 'error' ? 'danger' : type;
+  messages.show({ text: message, actions, ms: durationMs, tone });
 }
 
 // Alias for backwards compatibility
@@ -570,16 +460,6 @@ function morphButton(btn: HTMLElement | null, text: string, iconName = 'Check', 
     morphTimers.delete(btn);
   }, durationMs);
   morphTimers.set(btn, timer);
-}
-
-function shakeForm() {
-  if (!mainForm) return;
-  mainForm.classList.remove('form-subtle-shake');
-  void mainForm.offsetWidth;
-  mainForm.classList.add('form-subtle-shake');
-  setTimeout(() => {
-    mainForm.classList.remove('form-subtle-shake');
-  }, 400);
 }
 
 /* ==========================================================================
@@ -696,48 +576,11 @@ function isPrimaryItem(it: Partial<VettingField> | null | undefined): boolean {
   return getFieldRole(it) === 'primary';
 }
 
-function countSecondaryPassed(t, st, v) {
-  let passed = 0;
-  const seen = new Set();
-  t.optional.forEach(it => {
-    if (it.excludeFromCount || it.itemType === 'policy' || it.itemType === 'action') return;
-    if (it.group) {
-      if (seen.has(it.group)) return;
-      seen.add(it.group);
-      const grp = t.optional.filter(x => x.group === it.group && !x.excludeFromCount && x.itemType !== 'policy' && x.itemType !== 'action');
-      if (grp.length && getGroupStatus(grp, st) === 'passed') passed++;
-    } else if (getItemEffectiveStatus(it, st, v[it.id]) === 'passed') {
-      passed++;
-    }
-  });
-  return passed;
-}
-
-function getCallbackInfo(t, st, v) {
-  const allItems = [...t.required, ...t.optional];
-  const failedItems = allItems.filter(it => st[it.id] === 'failed');
-  if (failedItems.length === 0) return { show: false };
-
-  const policyViolated = failedItems.find(it => it.itemType === 'policy');
-  if (policyViolated) {
-    const directive = policyViolated.violationAdvice || policyViolated.info || 'Policy rule violated. Refer customer to Retail as per policy.';
-    return { show: true, policy: true, policyDirective: directive, policyItem: policyViolated };
-  }
-
-  if (failedItems.some(it => isPrimaryItem(it))) return { show: true, primary: true };
-
-  const minSec = t.minSecondary || 0;
-  if (!minSec) {
-    return { show: true, primary: false, labels: failedItems.map(it => parseLabel(it.label).copy) };
-  }
-
-  const needed = Math.max(0, minSec - countSecondaryPassed(t, st, v));
-  const failedReq = failedItems.filter(it => t.required.includes(it));
-  const failedSec = failedItems.filter(it => t.optional.includes(it));
-  if (failedReq.length === 0 && needed === 0 && failedSec.length < 5) return { show: false };
-
-  const labels = [...failedReq, ...failedSec].map(it => parseLabel(it.label).copy);
-  return { show: true, primary: false, labels };
+/** What the panel under the form says once the vetting has to stop. */
+function getCallbackInfo(t, st) {
+  const { kind } = noteResult(t, noteInput(t));
+  const primary = [...t.required, ...t.optional].some(it => st[it.id] === 'failed' && isPrimaryItem(it));
+  return { show: kind === 'failed', primary };
 }
 
 function syncFormValuesFromDom() {
@@ -752,204 +595,19 @@ function syncFormValuesFromDom() {
       }
     }
   });
-  const commentEl = document.getElementById('commentInput');
-  if (commentEl instanceof HTMLInputElement) {
-    v._comment = commentEl.value;
-  }
+}
+
+function noteInput(t: VettingType): NoteInput {
+  return {
+    values: formValues[t.id] ?? {}, status: itemStatus[t.id] ?? {}, order: fillingOrders[t.id], diy: activeDiyState[t.id],
+    outcome: activeOutcomeState[t.id], attempt: callAttempt, skip: isUnvettable
+  };
 }
 
 function buildCopyText(t) {
   if (!t) return '';
-
   syncFormValuesFromDom();
-  const v = curValues();
-  const st = curStatus();
-  const lines = [];
-
-  const cb = getCallbackInfo(t, st, v);
-  const isFailed = Boolean(cb.show);
-
-  const allItems = [...t.required, ...t.optional];
-  const primaryItems = allItems.filter(it => isPrimaryItem(it));
-  const hasIncompletePrimary = primaryItems.length > 0 && primaryItems.some(p => {
-    const val = String(v[p.id] ?? '').trim();
-    const stVal = st[p.id];
-    return !stVal && val.length === 0;
-  });
-
-  const minSec = t.minSecondary || 0;
-  const secPassed = countSecondaryPassed(t, st, v);
-  const hasMetSecondary = minSec === 0 || secPassed >= minSec;
-  const isTrulyPassed = !isFailed && !hasIncompletePrimary && hasMetSecondary;
-
-  // 1. Line 1: Top Advice / Action Taken (CEE Priority)
-  const manualComment = (v._comment || '').trim();
-  const typeName = t.name || t.copyTitle?.replace(/ – Vetting$/i, '') || 'Vetting';
-
-  let topAdvice = '';
-  if (manualComment) {
-    topAdvice = `${typeName}: ${manualComment}`;
-  } else if (cb.policy && cb.policyDirective) {
-    const activeDiyIds = activeDiyState[t.id] || [];
-    const activeDiys = (t.diyActions || []).filter(d => activeDiyIds.includes(d.id));
-    if (activeDiys.length > 0) {
-      const diyText = activeDiys.map(d => d.adviceText || d.label).join(' and ');
-      topAdvice = `${typeName}: Policy restriction triggered. ${cb.policyDirective} ${diyText}.`;
-    } else {
-      topAdvice = `${typeName}: Policy restriction triggered. ${cb.policyDirective}`;
-    }
-  } else if (isFailed) {
-    let failSentence = '';
-    if (cb.primary) {
-      failSentence = `${typeName}: Failed vetting. Referred to Retail Centre / Care Desk with original ID.`;
-    } else if (callAttempt === 2) {
-      failSentence = `${typeName}: Failed vetting again. Referred to Retail Centre / Care Desk with original ID.`;
-    } else {
-      failSentence = `${typeName}: Failed vetting. Advised customer to confirm account details and call back.`;
-    }
-    const activeDiyIds = activeDiyState[t.id] || [];
-    const activeDiys = (t.diyActions || []).filter(d => activeDiyIds.includes(d.id));
-    if (activeDiys.length > 0) {
-      const diyText = activeDiys.map(d => d.adviceText || d.label).join(' and ');
-      topAdvice = `${failSentence} ${diyText}.`;
-    } else {
-      topAdvice = failSentence;
-    }
-  } else {
-    const activeDiyIds = activeDiyState[t.id] || [];
-    const activeDiys = (t.diyActions || []).filter(d => activeDiyIds.includes(d.id));
-    const diyText = activeDiys.length > 0 ? activeDiys.map(d => d.adviceText || d.label).join(' and ') : '';
-
-    const hasOutcomes = Array.isArray(t.outcomes) && t.outcomes.length > 0;
-    const defaultOutcome = hasOutcomes ? (t.outcomes?.find(o => o.isDefault) || t.outcomes?.[0]) : null;
-    const selectedOutcomeId = activeOutcomeState[t.id] || defaultOutcome?.id;
-    const selectedOutcome = hasOutcomes ? t.outcomes?.find(o => o.id === selectedOutcomeId) : null;
-
-    if (selectedOutcome && isTrulyPassed) {
-      topAdvice = diyText
-        ? `${typeName}: ${selectedOutcome.line1Text}. ${diyText}.`
-        : `${typeName}: ${selectedOutcome.line1Text}.`;
-    } else if (diyText) {
-      topAdvice = `${typeName}: ${diyText}.`;
-    } else if (isTrulyPassed) {
-      topAdvice = `${typeName}: Passed vetting.`;
-    } else {
-      topAdvice = typeName;
-    }
-  }
-  lines.push(topAdvice);
-
-  // 2. Line 2: Vetting Outcome
-  if (isFailed) {
-    lines.push('Vetting: Failed');
-  } else if (isTrulyPassed) {
-    lines.push('Vetting: Passed');
-  }
-
-  // 3. Vetted Fields (Emitted in filling order, each on its own line)
-  const orderList = curFillingOrder();
-
-  const renderItemLine = (it: VettingField) => {
-    if (it.itemType === 'action') {
-      if (st[it.id] === 'passed' || v[it.id] === 'Done') {
-        const { copy: copyLabel } = parseLabel(it.label);
-        return `${copyLabel}: Done`;
-      }
-      return null;
-    }
-    if (it.itemType === 'policy') {
-      if (st[it.id] === 'failed') {
-        const { copy: copyLabel } = parseLabel(it.label);
-        return `${copyLabel}: Violated (Policy Restriction)`;
-      }
-      return null;
-    }
-    const val = String(v[it.id] ?? '').trim();
-    const isUnchangedDefault = it.defaultValue && val === it.defaultValue.trim() && !st[it.id];
-    if (it.omitDefault && isUnchangedDefault) {
-      return null;
-    }
-    const { copy: copyLabel } = parseLabel(it.label);
-    if (val.length > 0) {
-      let str = `${copyLabel}: ${val}`;
-      if (isVettingItem(it)) {
-        if (st[it.id] === 'failed') str += ' (Failed)';
-        else str += ' (Passed)';
-      }
-      return str;
-    } else if (st[it.id] === 'failed') {
-      return `${copyLabel}: Failed`;
-    }
-    return null;
-  };
-
-  // Tier 1: Identifier / Account details at top
-  const identifierItems = allItems.filter(it => getFieldRole(it) === 'identifier');
-  for (const it of identifierItems) {
-    const l = renderItemLine(it);
-    if (l) lines.push(l);
-  }
-
-  // Tier 2: Action and policy items (actions done / DIY before vettings list)
-  const actionPolicyItems = allItems.filter(it => getFieldRole(it) === 'action' || getFieldRole(it) === 'policy');
-  for (const it of actionPolicyItems) {
-    const l = renderItemLine(it);
-    if (l) lines.push(l);
-  }
-
-  // Tier 3: Primary and secondary question items in recorded filling order
-  const questionItems = allItems.filter(it => isVettingItem(it));
-  const sortedQuestionItems = [...questionItems].sort((a, b) => {
-    const idxA = orderList.indexOf(a.id);
-    const idxB = orderList.indexOf(b.id);
-    if (idxA !== -1 && idxB !== -1) return idxA - idxB;
-    if (idxA !== -1) return -1;
-    if (idxB !== -1) return 1;
-    return questionItems.indexOf(a) - questionItems.indexOf(b);
-  });
-
-  const handledIds = new Set<string>();
-
-  for (const it of sortedQuestionItems) {
-    if (handledIds.has(it.id)) continue;
-
-    if (it.group) {
-      const groupMembers = sortedQuestionItems.filter(x => x.group === it.group);
-      if (groupMembers.length > 1) {
-        const effStatuses = groupMembers.map(m => st[m.id] || (String(v[m.id] ?? '').trim().length > 0 ? 'passed' : null));
-        const firstEff = effStatuses[0];
-        const allSameEff = firstEff && effStatuses.every(s => s === firstEff);
-
-        if (allSameEff) {
-          groupMembers.forEach(m => handledIds.add(m.id));
-          const vals = groupMembers.map(m => String(v[m.id] ?? '').trim());
-          const groupTitle = it.groupLabel || groupMembers.map(m => m.label.split('//')[0].trim()).join(' & ');
-          const hasAnyVal = vals.some(val => val.length > 0);
-
-          if (firstEff === 'failed') {
-            if (!hasAnyVal) {
-              lines.push(`${groupTitle}: Failed`);
-            } else {
-              lines.push(`${groupTitle}: ${vals.map(val => val || 'None').join(' / ')} (Failed)`);
-            }
-          } else {
-            if (!hasAnyVal) {
-              lines.push(`${groupTitle}: Passed`);
-            } else {
-              lines.push(`${groupTitle}: ${vals.map(val => val || 'None').join(' / ')} (Passed)`);
-            }
-          }
-          continue;
-        }
-      }
-    }
-
-    handledIds.add(it.id);
-    const l = renderItemLine(it);
-    if (l) lines.push(l);
-  }
-
-  return lines.join('\n');
+  return buildNote(t, noteInput(t));
 }
 
 async function writeToClipboard(text) {
@@ -980,9 +638,9 @@ async function writeToClipboard(text) {
    ========================================================================== */
 const btnClear = document.getElementById('btnClear');
 const clearBtnText = document.getElementById('clearBtnText');
+let clearBtnParts = [];
 
 function stopAutoClear() {
-  const wasActive = !!autoClearTimer;
   if (autoClearTimer) {
     clearInterval(autoClearTimer);
     autoClearTimer = null;
@@ -990,9 +648,7 @@ function stopAutoClear() {
   autoClearSeconds = 0;
   btnClear.classList.remove('countdown-active');
   clearBtnText.textContent = 'Clear';
-  if (wasActive) {
-    hideBanner();
-  }
+  messages.clear('autoClear');
 }
 
 function startAutoClear(typeId) {
@@ -1003,10 +659,11 @@ function startAutoClear(typeId) {
   btnClear.classList.add('countdown-active');
   clearBtnText.textContent = `Clear (${autoClearSeconds}s)`;
 
-  // Display top banner with countdown and Cancel button (type 'warn', non-expiring until countdown or cancel)
-  showBanner(`Clearing in ${autoClearSeconds}s...`, 'Cancel', () => {
-    stopAutoClear();
-  }, 0, 'warn');
+  const showCountdown = () => messages.show({
+    key: 'autoClear', ms: 0, tone: 'warn', text: `Clearing in ${autoClearSeconds}s`,
+    actions: [{ label: 'Cancel', run: stopAutoClear }]
+  });
+  showCountdown();
 
   autoClearTimer = setInterval(async () => {
     autoClearSeconds--;
@@ -1016,95 +673,131 @@ function startAutoClear(typeId) {
       itemStatus[typeId] = {};
       activeDiyState[typeId] = [];
       delete activeOutcomeState[typeId];
+      delete copiedForms[typeId];
+      countedVets = Object.fromEntries(Object.entries(countedVets).filter(([, v]) => v.typeId !== typeId));
+      countedSms = new Set();
+      callingNumber = '';
+      // A calling number that is alone in a type was only there because this one had it.
+      for (const t of types) if (!hasWork(t)) delete formValues[t.id]?.[callerField(t)?.id];
+      const nextCall = formCall !== calls.id && !anyWork();
+      view360 = null;
+      messages.clear('customer');
+      filledTypes = new Set();
+      manualStatus = {};
+      if (nextCall) fillCaller();
       renderForm();
-      updateCommentInput();
-      syncPreview();
+      syncForm();
       showClearedFeedback();
       setTimeout(() => {
         checkClipboardForVetting(false);
       }, 350);
     } else {
       clearBtnText.textContent = `Clear (${autoClearSeconds}s)`;
-      if (topBannerMsg) {
-        topBannerMsg.textContent = `Clearing in ${autoClearSeconds}s...`;
-      }
+      showCountdown();
     }
   }, 1000);
 }
 
-btnClear.onclick = async () => {
-  stopAutoClear();
-
-  const t = curType();
-  const hasContent = hasFormContent(t);
-
-  if (!hasContent) {
-    showClearedFeedback('Empty');
-    setTimeout(() => {
-      checkClipboardForVetting(false);
-    }, 350);
-    return;
-  }
-
-  const snapVal = JSON.parse(JSON.stringify(formValues));
-  const snapStatus = JSON.parse(JSON.stringify(itemStatus));
-  const snapAttempt = callAttempt;
-  const snapDiy = JSON.parse(JSON.stringify(activeDiyState));
-  const snapOutcome = JSON.parse(JSON.stringify(activeOutcomeState));
-
+/** Empties every form, puts in the number of the caller on the line, and returns a function that puts everything back. */
+function resetCall(nextCustomer: V360Snapshot | null = null) {
+  const old = {
+    values: structuredClone(formValues), status: structuredClone(itemStatus), diy: structuredClone(activeDiyState),
+    outcome: structuredClone(activeOutcomeState), attempt: callAttempt, view360, filledTypes, manualStatus: structuredClone(manualStatus),
+    orders: structuredClone(fillingOrders), copiedForms, countedVets, countedSms, callingNumber, autoNumber, formCall, typedIds, typedWhileShown
+  };
+  contactsView.nextCustomer();
+  const redraw = () => {
+    renderForm();
+    syncForm();
+  };
   formValues = {};
   itemStatus = {};
+  view360 = nextCustomer;
+  filledTypes = new Set();
+  manualStatus = {};
   activeDiyState = {};
   activeOutcomeState = {};
   callAttempt = 1;
-  resetFillingOrder();
+  fillingOrders = {};
+  copiedForms = {};
+  countedVets = {};
+  countedSms = new Set();
+  callingNumber = '';
+  autoNumber = '';
+  messages.clear('customer');
+  fillCaller();
+  redraw();
+  glowCaller();
+  return () => {
+    formValues = old.values;
+    itemStatus = old.status;
+    view360 = old.view360;
+    filledTypes = old.filledTypes;
+    manualStatus = old.manualStatus;
+    activeDiyState = old.diy;
+    activeOutcomeState = old.outcome;
+    callAttempt = old.attempt;
+    fillingOrders = old.orders;
+    copiedForms = old.copiedForms;
+    countedVets = old.countedVets;
+    countedSms = old.countedSms;
+    callingNumber = old.callingNumber;
+    autoNumber = old.autoNumber;
+    formCall = old.formCall;
+    typedIds = old.typedIds;
+    typedWhileShown = old.typedWhileShown;
+    redraw();
+  };
+}
 
-  if (commentInput) {
-    commentInput.value = '';
+const padsToClear = (): string[] => (clearCallpadOnClear && smartCallPadInstance ? smartCallPadInstance.getPads().filter(pad => pad.trim()) : []);
+
+/** Whether Clear would change anything. A number that would only be filled in again does not count. */
+const canClear = (): boolean => anyWork() || !!view360 || callingNumber !== calls.number || callAttempt > 1 || padsToClear().length > 0
+  || Object.values(activeDiyState).some(ids => ids?.length) || Object.values(activeOutcomeState).some(Boolean);
+
+function clearCall() {
+  stopAutoClear();
+
+  const pads = padsToClear();
+  if (!canClear()) {
+    // A second press must not take the Undo away.
+    if (!messages.isShowing('cleared')) messages.show({ text: 'Nothing to clear', ms: 2000 });
+  } else {
+    const restore = resetCall();
+    if (pads.length) smartCallPadInstance.setPads(['']);
+    messages.show({
+      key: 'cleared', text: pads.length ? 'Call and Callpad cleared' : 'Cleared', ms: 6000,
+      actions: [{
+        label: 'Undo',
+        run: () => {
+          restore();
+          // What was written since is kept as well.
+          if (pads.length) smartCallPadInstance.setPads([...pads, ...smartCallPadInstance.getPads().filter(pad => pad.trim())]);
+          setMiddleActionButton('clear');
+        }
+      }]
+    });
   }
-
-  renderForm();
-  updateCommentInput();
-  syncPreview();
-  showClearedFeedback('Cleared');
-
-  let callpadCleared = false;
-  if (clearCallpadOnClear && smartCallPadInstance) {
-    const lines = smartCallPadInstance.getLines ? smartCallPadInstance.getLines() : [];
-    if (lines.some(l => (l || '').trim().length > 0)) {
-      smartCallPadInstance.clearAll();
-      callpadCleared = true;
-    }
-  }
-
-  const bannerMsg = callpadCleared ? 'Call & floating items cleared' : 'Call cleared';
-  showBanner(bannerMsg, 'Undo', () => {
-    formValues = snapVal;
-    itemStatus = snapStatus;
-    activeDiyState = snapDiy;
-    activeOutcomeState = snapOutcome;
-    callAttempt = snapAttempt;
-    renderForm();
-    updateCommentInput();
-    syncPreview();
-    setMiddleActionButton('clear');
-  }, 4000, 'info');
 
   setTimeout(() => {
     checkClipboardForVetting(false);
   }, 350);
-};
+}
+btnClear.onclick = clearCall;
 
-function showClearedFeedback(label = 'Cleared') {
-  const originalHtml = btnClear.innerHTML;
+/** For the countdown, which clears without a click. */
+function showClearedFeedback() {
+  // Kept as they are, so that the countdown still finds its text.
+  if (!btnClear.classList.contains('cleared-success')) clearBtnParts = [...btnClear.childNodes];
   btnClear.classList.add('cleared-success');
   btnClear.innerHTML = `
     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m5 12 5 5L20 7"/></svg>
-    <span>${label}</span>
+    <span>Cleared</span>
   `;
   setTimeout(() => {
     btnClear.classList.remove('cleared-success');
-    btnClear.innerHTML = originalHtml;
+    btnClear.replaceChildren(...clearBtnParts);
   }, 1200);
 }
 
@@ -1113,12 +806,35 @@ function showClearedFeedback(label = 'Cleared') {
    ========================================================================== */
 const mainForm = document.getElementById('mainForm');
 
+/** The wait before the first tip. From one to the next there is none. */
+const TIP_AFTER_MS = 400;
+/** Opens or closes the info tip in a moment. */
 let popoverTimeout = null;
 
 function closeInfoPopover() {
+  clearTimeout(popoverTimeout);
   const pop = document.getElementById('activeSakaPopover');
   if (pop) pop.remove();
   document.querySelectorAll('.mat-info-btn.active').forEach(b => b.classList.remove('active'));
+}
+
+const infoBodyHtml = (text: string) => text.split('\n').map(line => {
+  const trimmed = line.trim();
+  if (trimmed.startsWith('•') || trimmed.startsWith('-')) {
+    return `<div class="pop-bullet"><span class="pop-dot">•</span><span>${escapeHtml(trimmed.replace(/^[•-]\s*/, ''))}</span></div>`;
+  }
+  return `<div class="pop-line">${escapeHtml(trimmed)}</div>`;
+}).join('');
+
+/** Under the button, or above it where there is no room below. */
+function placePopover(pop: HTMLElement, btn: HTMLElement) {
+  const btnRect = btn.getBoundingClientRect();
+  const popRect = pop.getBoundingClientRect();
+  const left = Math.min(Math.max(10, btnRect.left - 20), window.innerWidth - popRect.width - 10);
+  let top = btnRect.bottom + 4;
+  if (top + popRect.height > window.innerHeight - 8) top = Math.max(8, btnRect.top - popRect.height - 4);
+  pop.style.left = `${left}px`;
+  pop.style.top = `${top}px`;
 }
 
 function showInfoPopover(btn, text, label) {
@@ -1144,14 +860,7 @@ function showInfoPopover(btn, text, label) {
     if (t && t.article) articleTag = t.article;
   }
 
-  const lines = cleanText.split('\n');
-  const bodyHtml = lines.map(line => {
-    const trimmed = line.trim();
-    if (trimmed.startsWith('•') || trimmed.startsWith('-')) {
-      return `<div class="pop-bullet"><span class="pop-dot">•</span><span>${escapeHtml(trimmed.replace(/^[•-]\s*/, ''))}</span></div>`;
-    }
-    return `<div class="pop-line">${escapeHtml(trimmed)}</div>`;
-  }).join('');
+  const bodyHtml = infoBodyHtml(cleanText);
 
   const articleBadge = articleTag ? `<span class="pop-article">${escapeHtml(articleTag)}</span>` : '';
 
@@ -1171,18 +880,7 @@ function showInfoPopover(btn, text, label) {
 
   document.body.appendChild(pop);
 
-  const btnRect = btn.getBoundingClientRect();
-  const popRect = pop.getBoundingClientRect();
-
-  let left = Math.min(Math.max(10, btnRect.left - 20), window.innerWidth - popRect.width - 10);
-  let top = btnRect.bottom + 4;
-
-  if (top + popRect.height > window.innerHeight - 8) {
-    top = Math.max(8, btnRect.top - popRect.height - 4);
-  }
-
-  pop.style.left = `${left}px`;
-  pop.style.top = `${top}px`;
+  placePopover(pop, btn);
 
   pop.querySelector('.pop-close').onclick = (e) => {
     e.stopPropagation();
@@ -1205,10 +903,13 @@ function setupInfoPopovers() {
 
     btn.addEventListener('mouseenter', () => {
       clearTimeout(popoverTimeout);
-      showInfoPopover(btn, it.info, it.label);
+      const show = () => showInfoPopover(btn, it.info, it.label);
+      if (document.getElementById('activeSakaPopover')) show();
+      else popoverTimeout = setTimeout(show, TIP_AFTER_MS);
     });
 
     btn.addEventListener('mouseleave', () => {
+      clearTimeout(popoverTimeout);
       popoverTimeout = setTimeout(() => {
         const pop = document.getElementById('activeSakaPopover');
         if (pop && !pop.matches(':hover')) {
@@ -1230,251 +931,198 @@ function setupInfoPopovers() {
   });
 }
 
-function closePrecheckPopover() {
-  const pop = document.getElementById('activePrecheckPopover');
-  if (pop) pop.remove();
-  document.querySelectorAll('.precheck-trigger-btn.active').forEach(b => b.classList.remove('active'));
+/* ==========================================================================
+   Decline Button
+   ========================================================================== */
+const btnDecline = document.getElementById('btnDecline');
+const declineScrim = document.getElementById('declineScrim');
+const declinePanel = document.getElementById('declinePanel');
+
+/** The rules that can stop this vetting, in the order of their tiles. */
+const declineReasons = (t: VettingType | null | undefined): VettingField[] =>
+  (t?.optional || []).filter(x => x.compactChip && x.itemType === 'policy');
+
+function updateDeclineButton() {
+  const reasons = declineReasons(curType());
+  const picked = reasons.find(r => curStatus()[r.id] === 'failed');
+  btnDecline.hidden = reasons.length === 0;
+  btnDecline.classList.toggle('on', !!picked);
+  btnDecline.firstElementChild.textContent = picked ? labelMain(picked.label) : 'Decline';
 }
 
-function getPrecheckTriggerMeta(parentId: string, compactChips: VettingField[]) {
-  const st = curStatus();
-  const v = curValues();
-  const violated = compactChips.filter(c => c.itemType !== 'action' && st[c.id] === 'failed');
-  const agentActive = compactChips.some(c => c.itemType === 'action' && (st[c.id] === 'passed' || v[c.id] === 'Done'));
-
-  if (violated.length === 1) {
-    const label = violated[0].label.split('//')[0].trim();
-    return {
-      iconHtml: renderIcon('AlertTriangle', { size: 12, strokeWidth: 2.3 }),
-      statusClass: 'is-violated',
-      title: `${label}: Flagged policy blocker`
-    };
-  }
-  if (violated.length > 1) {
-    return {
-      iconHtml: renderIcon('AlertTriangle', { size: 12, strokeWidth: 2.3 }),
-      statusClass: 'is-violated',
-      title: `${violated.length} policy blockers flagged`
-    };
-  }
-  if (agentActive) {
-    return {
-      iconHtml: renderIcon('ShieldCheck', { size: 12, strokeWidth: 2.3 }),
-      statusClass: 'is-modified',
-      title: 'Agent line exemption active'
-    };
-  }
-  return {
-    iconHtml: renderIcon('Shield', { size: 12, strokeWidth: 2.0 }),
-    statusClass: 'is-neutral',
-    title: `SAKA Pre-Checks (${compactChips.length} rules)`
+/** The first tip waits a moment, so that a quick pick never sees it. From one tile to the next there is no wait. The pointer goes through it to the tiles below. */
+/** Long enough to cross the gap between two tiles. */
+const TIP_STAYS_MS = 80;
+let tipTimer: ReturnType<typeof setTimeout> | undefined;
+function showTip(tile: HTMLElement, info: string | undefined) {
+  const isNext = document.querySelector('.tile-tip') !== null;
+  hideTip();
+  const text = info?.replace(/^\[SAKA\s+[^\]]+\]\s*/, '');
+  if (!text) return;
+  const show = () => {
+    const pop = document.createElement('div');
+    pop.className = 'saka-popover tile-tip';
+    pop.id = 'activeSakaPopover';
+    pop.setAttribute('role', 'tooltip');
+    pop.innerHTML = `<div class="pop-content">${infoBodyHtml(text)}</div>`;
+    document.body.appendChild(pop);
+    const at = tile.getBoundingClientRect();
+    const { width, height } = pop.getBoundingClientRect();
+    const middle = at.left + at.width / 2;
+    const left = Math.max(8, Math.min(middle - width / 2, window.innerWidth - width - 8));
+    const above = at.top - height - 8 >= 0;
+    pop.classList.toggle('below', !above);
+    pop.style.left = `${left}px`;
+    pop.style.top = `${above ? at.top - height - 8 : at.bottom + 8}px`;
+    pop.style.setProperty('--arrow', `${middle - left}px`);
   };
+  if (isNext) show();
+  else tipTimer = setTimeout(show, TIP_AFTER_MS);
 }
-
-function updatePrecheckTriggerBadge(parentId: string) {
-  if (!mainForm) return;
-  const triggerBtn = mainForm.querySelector(`[data-precheck-trigger="${parentId}"]`);
-  if (!(triggerBtn instanceof HTMLElement)) return;
-  const t = curType();
-  if (!t) return;
-  const compactChips = (t.optional || []).filter(x => x.compactChip && x.attachTo === parentId);
-  const meta = getPrecheckTriggerMeta(parentId, compactChips);
-
-  triggerBtn.className = `precheck-trigger-btn ${meta.statusClass}`;
-  triggerBtn.title = meta.title;
-  triggerBtn.innerHTML = meta.iconHtml;
+function leaveTip() {
+  clearTimeout(tipTimer);
+  tipTimer = setTimeout(hideTip, TIP_STAYS_MS);
 }
-
-function showPrecheckPopover(triggerBtn: HTMLElement, parentFieldId: string) {
-  const existing = document.getElementById('activePrecheckPopover');
-  if (existing && existing.dataset.parentId === parentFieldId) {
-    closePrecheckPopover();
-    return;
-  }
-  closePrecheckPopover();
+function hideTip() {
+  clearTimeout(tipTimer);
   closeInfoPopover();
+}
 
-  triggerBtn.classList.add('active');
+/** 'ticking' shows the picked tile for a moment, then the panel shrinks into the button. Both take no more picks. */
+let declineState: 'closed' | 'open' | 'ticking' | 'shrinking' = 'closed';
+let declineTimer: ReturnType<typeof setTimeout> | undefined;
+/** Each of the two steps. The time is also in panel.css. */
+const DECLINE_STEP_MS = 120;
 
+function removeDecline() {
+  clearTimeout(declineTimer);
+  if (declineState === 'closed') return;
+  hideTip();
+  declineState = 'closed';
+  declineScrim.hidden = true;
+  declineScrim.classList.remove('closing');
+  document.body.classList.remove('declining');
+  messages.hold(false);
+  btnDecline.setAttribute('aria-expanded', 'false');
+}
+
+function closeDecline(refocus = false) {
+  if (declineState !== 'open' && declineState !== 'ticking') return;
+  clearTimeout(declineTimer);
+  hideTip();
+  declineState = 'shrinking';
+  const from = declinePanel.getBoundingClientRect();
+  const to = btnDecline.getBoundingClientRect();
+  declinePanel.style.transformOrigin = `${to.left + to.width / 2 - from.left}px ${to.top + to.height / 2 - from.top}px`;
+  declineScrim.classList.add('closing');
+  btnDecline.setAttribute('aria-expanded', 'false');
+  if (refocus) btnDecline.focus({ focusVisible: false });
+  declineTimer = setTimeout(removeDecline, DECLINE_STEP_MS);
+}
+
+function openDecline() {
+  removeDecline();
   const t = curType();
-  if (!t) return;
-  const compactChips = (t.optional || []).filter(x => x.compactChip && x.attachTo === parentFieldId);
-  if (compactChips.length === 0) return;
-
-  const pop = document.createElement('div');
-  pop.className = 'precheck-popover';
-  pop.id = 'activePrecheckPopover';
-  pop.dataset.parentId = parentFieldId;
-
-  const renderItemsHtml = (openDrawers = new Set<string>()) => {
-    return compactChips.map(chip => {
-      const isAction = chip.itemType === 'action';
-      const isViolated = !isAction && curStatus()[chip.id] === 'failed';
-      const isDone = isAction && (curStatus()[chip.id] === 'passed' || curValues()[chip.id] === 'Done');
-      const { main: lblMain, hint: lblHint } = parseLabel(chip.label);
-      const advice = isAction
-        ? (chip.info || 'Agent exemption')
-        : (chip.violationAdvice || chip.info || 'Policy restriction');
-      const isDrawerOpen = openDrawers.has(chip.id);
-      const fullTitleWithHint = `${lblMain}${lblHint ? ` (${lblHint})` : ''}`;
-      const fullTooltip = `${fullTitleWithHint}\n\n${advice}`;
-
-      return `
-        <div class="precheck-pop-item ${isAction ? 'is-action' : 'is-policy'} ${isViolated ? 'is-violated' : ''} ${isDone ? 'is-active' : ''}" data-pop-item-id="${chip.id}">
-          <div class="pop-item-row" title="${escapeHtml(fullTooltip)}">
-            <button type="button" class="pop-check-icon ${isViolated ? 'is-violated' : ''} ${isDone ? 'is-active' : ''}" data-pop-toggle="${chip.id}" title="${isViolated ? 'Click to clear flag' : (isAction ? (isDone ? 'Deactivate exemption' : 'Activate exemption') : 'Click to flag violation')}" aria-label="Toggle ${escapeHtml(lblMain)}">
-              ${isViolated ? renderIcon('AlertTriangle', { size: 11, strokeWidth: 2.4 }) :
-                (isDone ? renderIcon('Check', { size: 11, strokeWidth: 2.5 }) :
-                `<span class="pop-empty-box"></span>`)}
-            </button>
-            <div class="pop-item-label" data-pop-info="${chip.id}" title="${escapeHtml(fullTooltip)}">
-              <span class="pop-item-main" title="${escapeHtml(fullTooltip)}">${escapeHtml(lblMain)}</span>
-              ${lblHint ? `<span class="pop-item-hint" title="${escapeHtml(fullTooltip)}">(${escapeHtml(lblHint)})</span>` : ''}
-            </div>
-            ${advice ? `
-              <button type="button" class="pop-info-btn ${isDrawerOpen ? 'active' : ''}" data-pop-info="${chip.id}" title="${escapeHtml(fullTooltip)}" aria-label="Show details for ${escapeHtml(lblMain)}">
-                ${renderIcon('Info', { size: 10, strokeWidth: 2.2 })}
-              </button>
-            ` : ''}
-          </div>
-          <div class="pop-item-advice-drawer" id="advice_${chip.id}" style="${isDrawerOpen ? 'display: block;' : 'display: none;'}">
-            <div class="pop-drawer-header">
-              <span class="pop-drawer-title">${escapeHtml(lblMain)}</span>
-              ${lblHint ? `<span class="pop-drawer-hint">(${escapeHtml(lblHint)})</span>` : ''}
-            </div>
-            <div class="pop-drawer-desc">${escapeHtml(advice)}</div>
-            <div class="pop-drawer-actions">
-              <button type="button" class="pop-drawer-toggle-btn ${isViolated ? 'is-violated' : ''} ${isDone ? 'is-active' : ''}" data-pop-toggle="${chip.id}">
-                ${isViolated ? renderIcon('AlertTriangle', { size: 10, strokeWidth: 2.2 }) : (isDone ? renderIcon('Check', { size: 10, strokeWidth: 2.4 }) : '')}
-                <span>${isAction ? (isDone ? 'Active Exemption' : 'Apply Exemption') : (isViolated ? 'Flagged (Click to Clear)' : 'Flag Rule Violation')}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      `;
-    }).join('');
-  };
-
-  pop.innerHTML = `
-    <div class="precheck-pop-header">
-      <div class="precheck-pop-title-wrap">
-        <span class="precheck-pop-title">
-          ${renderIcon('Shield', { size: 12, strokeWidth: 2.2 })}
-          <span>Checks</span>
-        </span>
-        <span class="precheck-pop-count">${compactChips.length}</span>
-      </div>
-      <button type="button" class="precheck-pop-close" aria-label="Close pre-checks">
-        ${renderIcon('X', { size: 11, strokeWidth: 2.2 })}
-      </button>
-    </div>
-    <div class="precheck-pop-list">
-      ${renderItemsHtml()}
-    </div>
-  `;
-
-  document.body.appendChild(pop);
-
-  // Position anchored to trigger button
-  const btnRect = triggerBtn.getBoundingClientRect();
-  const popRect = pop.getBoundingClientRect();
-
-  let left = 6;
-  if (window.innerWidth > 270) {
-    left = Math.max(6, Math.min(btnRect.right - popRect.width, window.innerWidth - popRect.width - 6));
+  const all = [...t.required, ...t.optional];
+  const groups = Map.groupBy(declineReasons(t), r => r.attachTo ?? '');
+  declinePanel.innerHTML = [...groups].map(([id, reasons]) => {
+    const field = all.find(x => x.id === id);
+    return `<h3>${escapeHtml(field ? labelMain(field.label) : 'Other')}</h3><div class="decline-tiles">${reasons.map((r, i) =>
+      `<button type="button" data-span="${tileSpans(reasons.length)[i]}" role="menuitemradio" aria-checked="${curStatus()[r.id] === 'failed'}" data-reason="${escapeHtml(r.id)}">${escapeHtml(labelMain(r.label))}</button>`).join('')}</div>`;
+  }).join('');
+  for (const tile of declinePanel.querySelectorAll('[data-reason]')) {
+    tile.addEventListener('mouseenter', () => {
+      const reason = all.find(x => x.id === tile.dataset.reason);
+      showTip(tile, reason?.tip ?? reason?.info);
+    });
+    tile.addEventListener('mouseleave', leaveTip);
   }
+  closeInfoPopover();
+  // First, as it hides the message and so gives the form its full height.
+  messages.hold(true);
+  document.body.classList.add('declining');
+  declineScrim.style.height = `${mainForm.offsetHeight}px`;
+  declineScrim.hidden = false;
+  declineState = 'open';
+  btnDecline.setAttribute('aria-expanded', 'true');
+  (declinePanel.querySelector('[aria-checked="true"]') ?? declinePanel.querySelector('button'))?.focus({ focusVisible: false });
+}
 
-  let top = btnRect.bottom + 4;
-  if (top + popRect.height > window.innerHeight - 8) {
-    top = Math.max(8, btnRect.top - popRect.height - 4);
+/** Sets the reason and copies the note at once. The same reason again takes it off. */
+async function pickDecline(id: string) {
+  if (declineState !== 'open') return;
+  const t = curType();
+  const st = curStatus();
+  const isOn = st[id] === 'failed';
+  stopAutoClear();
+  const rules = [...t.required, ...t.optional].filter(x => x.itemType === 'policy');
+  const redraw = rules.some(r => !r.compactChip && st[r.id]);
+  for (const r of rules) st[r.id] = null;
+  if (!isOn) st[id] = 'failed';
+  for (const tile of declinePanel.querySelectorAll('[data-reason]')) tile.setAttribute('aria-checked', String(!isOn && tile.dataset.reason === id));
+  if (isOn) {
+    closeDecline(true);
+  } else {
+    hideTip();
+    declineState = 'ticking';
+    declineTimer = setTimeout(() => closeDecline(true), DECLINE_STEP_MS);
   }
-
-  pop.style.left = `${Math.round(left)}px`;
-  pop.style.top = `${Math.round(top)}px`;
-
-  // Attach event handlers
-  const closeBtn = pop.querySelector('.precheck-pop-close');
-  if (closeBtn instanceof HTMLElement) {
-    closeBtn.onclick = (e) => {
-      e.stopPropagation();
-      closePrecheckPopover();
-    };
-  }
-
-  const listEl = pop.querySelector('.precheck-pop-list');
-  if (listEl instanceof HTMLElement) {
-    listEl.onclick = (e) => {
-      const target = e.target;
-      if (!(target instanceof Element)) return;
-
-      const infoTrigger = target.closest('[data-pop-info]');
-      if (infoTrigger instanceof HTMLElement) {
-        e.stopPropagation();
-        const chipId = infoTrigger.dataset.popInfo;
-        if (!chipId) return;
-        const drawer = pop.querySelector(`#advice_${chipId}`);
-        if (drawer instanceof HTMLElement) {
-          const isOpen = drawer.style.display !== 'none';
-          drawer.style.display = isOpen ? 'none' : 'block';
-          const infoBtn = pop.querySelector(`.pop-info-btn[data-pop-info="${chipId}"]`);
-          if (infoBtn instanceof HTMLElement) {
-            infoBtn.classList.toggle('active', !isOpen);
-          }
-        }
-        return;
-      }
-
-      const toggleBtn = target.closest('[data-pop-toggle]');
-      if (toggleBtn instanceof HTMLElement) {
-        e.stopPropagation();
-        const chipId = toggleBtn.dataset.popToggle;
-        if (!chipId) return;
-        const chip = compactChips.find(x => x.id === chipId);
-        if (!chip) return;
-
-        stopAutoClear();
-        if (chip.itemType === 'action') {
-          const cur = curStatus()[chipId];
-          const newStatus = cur === 'passed' ? null : 'passed';
-          curStatus()[chipId] = newStatus;
-          curValues()[chipId] = newStatus === 'passed' ? 'Done' : '';
-          if (newStatus) recordFillingOrder(chipId);
-        } else {
-          const cur = curStatus()[chipId];
-          const newStatus = cur === 'failed' ? null : 'failed';
-          curStatus()[chipId] = newStatus;
-          if (newStatus) recordFillingOrder(chipId);
-        }
-
-        updatePrecheckTriggerBadge(parentFieldId);
-        const openDrawerIds = new Set(
-          Array.from(pop.querySelectorAll<HTMLElement>('.pop-item-advice-drawer'))
-            .filter(d => d.style.display !== 'none')
-            .map(d => d.id.replace('advice_', ''))
-        );
-        listEl.innerHTML = renderItemsHtml(openDrawerIds);
-        renderCallbackPanelOnly();
-        syncPreview();
-      }
-    };
+  if (redraw) renderForm();
+  renderCallbackPanelOnly();
+  syncForm();
+  if (isOn) showCopied(false);
+  else {
+    countUse('decline');
+    await doCopy(true);
   }
 }
 
-function getItemEffectiveStatus(it, st, val) {
-  if (!it) return null;
-  if (st[it.id] === 'failed') return 'failed';
-  if (val !== undefined && val !== null && String(val).trim().length > 0) return 'passed';
-  return null;
+btnDecline.onclick = () => (declineState === 'open' ? closeDecline(true) : openDecline());
+declineScrim.onclick = e => {
+  const tile = e.target.closest('[data-reason]');
+  if (tile) pickDecline(tile.dataset.reason);
+  else if (!declinePanel.contains(e.target)) closeDecline(true);
+};
+/** The tile closest to being above or below the one at `index`. A row is six wide, see `tileSpans`. */
+function tileInRow(index: number, by: 1 | -1) {
+  let row = -1;
+  const places = [...declinePanel.querySelectorAll('.decline-tiles')].flatMap(group => {
+    let used = 6;
+    return [...group.children].map(el => {
+      const span = Number(el.dataset.span);
+      if (used + span > 6) { row++; used = 0; }
+      used += span;
+      return { el, row, middle: used - span / 2 };
+    });
+  });
+  const from = places[index];
+  if (!from) return undefined;
+  const away = p => Math.abs(p.middle - from.middle);
+  return places.filter(p => p.row === from.row + by).sort((a, b) => away(a) - away(b))[0]?.el;
 }
+
+// Keys only work while the panel has the focus, so typing in a field is never caught.
+declinePanel.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const tiles = [...declinePanel.querySelectorAll('button')];
+  const at = tiles.indexOf(document.activeElement);
+  const next = { ArrowRight: tiles[at + 1], ArrowLeft: tiles[at - 1], ArrowDown: tileInRow(at, 1), ArrowUp: tileInRow(at, -1) };
+  if (e.key === 'Escape') closeDecline(true);
+  else if (/^[1-9]$/.test(e.key) && tiles[Number(e.key) - 1]) pickDecline(tiles[Number(e.key) - 1].dataset.reason);
+  else if (e.key in next) next[e.key]?.focus();
+  else return;
+  e.preventDefault();
+  e.stopPropagation();
+});
+document.addEventListener('focusin', e => {
+  if (!declineScrim.contains(e.target) && !btnDecline.contains(e.target)) closeDecline();
+});
+document.addEventListener('pointerdown', e => {
+  if (!declineScrim.contains(e.target) && !btnDecline.contains(e.target)) closeDecline();
+});
 
 function getGroupStatus(grpItems, st) {
-  if (!grpItems || grpItems.length === 0) return null;
-  const v = curValues();
-  const statuses = grpItems.map(it => getItemEffectiveStatus(it, st, v[it.id]));
-  if (statuses.some(s => s === 'failed')) return 'failed';
-  if (statuses.every(s => s === 'passed')) return 'passed';
-  if (statuses.some(s => s === 'passed')) return 'partial';
-  return null;
+  return groupStatus(grpItems || [], st, curValues());
 }
 
 function updateTiedGroupBrackets() {
@@ -1508,39 +1156,561 @@ function updateSecondaryCounter() {
   }
   pill.style.display = 'inline-flex';
 
-  const st = curStatus();
-  const v = curValues();
-  let passedCount = 0;
-  let failedCount = 0;
+  const { passed, failed, asked } = tallySecondary(t, curStatus(), curValues(), isUnvettable);
+  const max = t.maxSecondary || DEFAULT_MAX_SECONDARY;
 
-  const processedGroups = new Set();
-  t.optional.forEach(it => {
-    if (it.excludeFromCount) return;
-    if (it.group) {
-      if (processedGroups.has(it.group)) return;
-      processedGroups.add(it.group);
-      const grpItems = t.optional.filter(x => x.group === it.group && !x.excludeFromCount);
-      if (!grpItems.length) return;
-      const grpStatus = getGroupStatus(grpItems, st);
-      if (grpStatus === 'passed') passedCount++;
-      else if (grpStatus === 'failed') failedCount++;
-    } else {
-      const status = getItemEffectiveStatus(it, st, v[it.id]);
-      if (status === 'passed') passedCount++;
-      if (status === 'failed') failedCount++;
-    }
-  });
+  pill.textContent = `${passed}/${minSec}${passed >= minSec ? ' ✓' : ''} · asked ${asked}/${max}`;
+  pill.title = `${passed} passed, ${failed} failed. ${minSec} needed. A tied pair counts as one question.`;
+  pill.classList.toggle('met', passed >= minSec);
+  pill.classList.toggle('over', passed < minSec && asked >= max);
 
-  pill.textContent = `${passedCount}/${minSec}${passedCount >= minSec ? ' ✓' : ''}`;
-  pill.classList.toggle('met', passedCount >= minSec);
-  pill.classList.toggle('partial', passedCount > 0 && passedCount < minSec);
-
-  if (failedCount >= 5 && !pill.dataset.alerted5) {
-    pill.dataset.alerted5 = 'true';
-    showBanner('5 secondary questions failed (SAKA VMDA-0001). Record details and advise customer to call back or visit Retail.', null, null, 6000, 'warn');
-  } else if (failedCount < 5) {
-    delete pill.dataset.alerted5;
+  if (failed >= max && !pill.dataset.alertedMax) {
+    pill.dataset.alertedMax = 'true';
+    showBanner(`${failed} questions failed: advise to call back or visit Retail`, null, null, 6000, 'warn');
+  } else if (failed < max) {
+    delete pill.dataset.alertedMax;
   }
+}
+
+/* ==========================================================================
+   View 360 answers: autofill, automatic fail, askable markers
+   ========================================================================== */
+function findItem(id): VettingField | undefined {
+  const t = curType();
+  return t ? [...t.required, ...t.optional].find(x => x.id === id) : undefined;
+}
+
+/** The customer's View 360 answer for a field, unless the field is about someone else. */
+function refFor(it) {
+  return it?.v360 && !it.v360PasteOnly && isVettingItem(it) ? resolveRef(view360?.refs, it.v360) : null;
+}
+
+/** View 360 shows that this question cannot be used for the customer, so an answer to it proves nothing. */
+function isUnvettable(it): boolean {
+  return !isPrimaryItem(it) && refFor(it)?.available === false;
+}
+
+/** The required name, ID number and year of birth of one type, with their values in View 360. */
+const detailsFor = (t: VettingType) => t.required.flatMap(it => {
+  const value = isPrimaryItem(it) ? refFor(it)?.values[0] : undefined;
+  return value ? [{ it, value }] : [];
+});
+
+/** Fills the primary details of one type as real values. Secondary answers are never filled. */
+function fillType(t: VettingType, overwrite: boolean): string[] {
+  const values = (formValues[t.id] ??= {});
+  const status = (itemStatus[t.id] ??= {});
+  const order = (fillingOrders[t.id] ??= []);
+  filledTypes.add(t.id);
+  const filled: string[] = [];
+  for (const { it, value } of detailsFor(t)) {
+    if (overwrite) {
+      status[it.id] = null;
+      delete manualStatus[t.id]?.[it.id];
+    } else if (String(values[it.id] ?? '').trim() || status[it.id] === 'failed') continue;
+    values[it.id] = value;
+    if (!order.includes(it.id)) order.push(it.id);
+    filled.push(it.id);
+  }
+  for (const it of [...t.required, ...(t.optional || [])]) {
+    const ref = refFor(it);
+    if (!ref || manualStatus[t.id]?.[it.id]) continue;
+    if (verdict(it.v360, String(values[it.id] ?? ''), ref, true) === 'failed') status[it.id] = 'failed';
+  }
+  return filled;
+}
+
+/** Fills the open type the first time it is seen, so a field the agent empties stays empty. */
+function fillFromView360() {
+  const t = curType();
+  if (t && view360 && !filledTypes.has(t.id)) fillType(t, false);
+}
+
+/* ==========================================================================
+   Calling Number, and Telling One Customer From the Next
+   ========================================================================== */
+const callerField = (t: VettingType | null | undefined): VettingField | undefined =>
+  t && [...(t.required || []), ...(t.optional || [])].find(it => it.caller);
+
+/** Puts the calling number in every type. */
+function setCallingNumber(value: string) {
+  callingNumber = value;
+  for (const t of types) {
+    const it = callerField(t);
+    if (it) (formValues[t.id] ??= {})[it.id] = value;
+  }
+  const it = callerField(curType());
+  const input = it && mainForm.querySelector<HTMLInputElement>(`#inp_${it.id}`);
+  if (input && input.value !== value) {
+    input.value = value;
+    updateRowGuide(it.id);
+  }
+}
+
+/** Carries an edit of the calling number over to the other types. */
+function shareCallingNumber() {
+  const it = callerField(curType());
+  if (!it) return;
+  const value = String(curValues()[it.id] ?? '');
+  if (value !== callingNumber) setCallingNumber(value);
+}
+
+function fillCaller() {
+  if (!calls.number) return;
+  setCallingNumber(calls.number);
+  autoNumber = calls.number;
+  formCall = calls.id;
+}
+
+function glowCaller() {
+  const it = callerField(curType());
+  if (it && callingNumber && callingNumber === autoNumber) glowFields([it.id]);
+}
+
+/** Whether a type holds anything besides the calling number. `own` leaves out what View 360 filled. */
+function hasWork(t: VettingType, own = false): boolean {
+  const values = formValues[t.id] ?? {};
+  const status = itemStatus[t.id] ?? {};
+  if (Object.values(status).some(Boolean)) return true;
+  const filled = own ? new Map(detailsFor(t).map(d => [d.it.id, d.value])) : null;
+  const items = new Map([...(t.required || []), ...(t.optional || [])].map(it => [it.id, it]));
+  return Object.entries(values).some(([id, raw]) => {
+    const value = String(raw ?? '').trim();
+    const it = items.get(id);
+    return value !== '' && !it?.caller && value !== it?.defaultValue?.trim() && value !== filled?.get(id);
+  });
+}
+const anyWork = () => types.some(t => hasWork(t));
+/** A lone number that was filled in and not touched may be replaced by the next caller's. */
+const isOccupied = () => anyWork() || (callingNumber !== '' && callingNumber !== autoNumber);
+
+/* ==========================================================================
+   My stats
+   ========================================================================== */
+/** Features counted in My stats. */
+const FEATURES = {
+  paste: 'Paste buttons', copy: 'Copy note', quick: 'Quick notes', link: 'Send from 360', decline: 'Decline', diy: 'DIY buttons',
+  callpad: 'Callpad', sms: 'SMS templates', book: 'Contacts', keys: 'Shortcuts', notepad: 'Notes', edit: 'Edit vetting items', interactions: 'Interactions'
+};
+
+/** Names for what is counted. Only ids from the default settings are ever saved, as the user's own may say anything. */
+function statNames(): StatNames {
+  const { types: all, quickNotes, quickSmsTemplates: sms } = defaultConfig;
+  const base = (name: string) => name.split(/ \/ | \(/)[0];
+  const names = pairs => Object.fromEntries(pairs);
+  const guides = quickNotes.groups.flatMap(g => g.guides);
+  const linked = new Set(all.flatMap(t => (t.diyActions ?? []).map(d => d.smsId)));
+  return {
+    vet: names(all.map(t => [t.id, all.some(x => x !== t && base(x.name) === base(t.name)) ? t.shortName ?? t.name : base(t.name)])),
+    note: names(quickNotes.notes.map(n => [n.id, n.name])),
+    diy: { ...names(sms.filter(s => linked.has(s.id)).map(s => [s.id, base(s.title)])), ...names(guides.map(g => [g.sms, g.title])) },
+    result: { all: 'All vets' },
+    decline: names(all.flatMap(t => declineReasons(t).map(r => [r.id, labelMain(r.label)]))),
+    feature: FEATURES
+  };
+}
+
+const STATS_KEY = 'vpad.stats';
+/** Not `Storage`: that hides a failure, and saving after a failed read would wipe the counts. */
+const hasChromeStorage = () => typeof chrome !== 'undefined' && chrome.storage?.local;
+let statsBook: StatsBook | null = null;
+/** SMS templates that are self-service advice. */
+let diyIds = new Set<string>();
+
+/** Counting may never get in the way of what is being counted. */
+function count(counts: Count[], request = false): string {
+  try {
+    return statsBook?.add(counts, request) ?? '';
+  } catch (err) {
+    logger.captureError('stats', err, { action: 'count' });
+    return '';
+  }
+}
+const countUse = (id: keyof typeof FEATURES) => { count([{ group: 'feature', id, action: 'used' }]); };
+const countDiy = (id: string) => { count([{ group: 'diy', id, action: 'sent' }], true); };
+
+/** Vets that were counted since Clear, with how they ended. In memory only. */
+let countedVets: Record<string, { typeId: string; date: string; end: Count[] }> = {};
+/** The self-service SMS counted for those vets. */
+let countedSms = new Set<string>();
+
+/** Counts a vet once until it is cleared. When it is copied again and ended differently, only its last end counts. */
+function countVet(t: VettingType, code: string) {
+  try {
+    if (!statsBook) return;
+    const end: Count[] = [];
+    if (!t.contacts) {
+      const { kind } = noteResult(t, noteInput(t));
+      if (kind) end.push({ group: 'result', id: 'all', action: kind });
+      const reason = declinedBy(t, curStatus());
+      if (reason) end.push({ group: 'decline', id: reason.id, action: 'declined' });
+    }
+    const key = JSON.stringify([t.id, code]);
+    const before = countedVets[key];
+    if (before) {
+      if (JSON.stringify(before.end) !== JSON.stringify(end)) statsBook.replace(before.date, before.end, end);
+      before.end = end;
+    } else {
+      countedVets[key] = { typeId: t.id, date: count([{ group: 'vet', id: t.id, action: 'copied' }, ...end], true), end };
+    }
+  } catch (err) {
+    logger.captureError('stats', err, { action: 'countVet' });
+  }
+}
+
+const statsView = document.getElementById('statsView');
+function closeStats() { statsView.hidden = true; }
+function initStats() {
+  const names = statNames();
+  diyIds = new Set(Object.keys(names.diy));
+  statsBook = new StatsBook(names, {
+    load: async () => hasChromeStorage() ? (await chrome.storage.local.get(STATS_KEY))[STATS_KEY] : JSON.parse(localStorage.getItem(STATS_KEY) ?? 'null'),
+    save: async stats => hasChromeStorage() ? chrome.storage.local.set({ [STATS_KEY]: stats }) : localStorage.setItem(STATS_KEY, JSON.stringify(stats)),
+    onError: err => logger.captureError('stats', err, { action: 'save' })
+  });
+  const view = new StatsView(document.getElementById('statsBody'), {
+    names, book: statsBook,
+    saveFile: (text, filename) => {
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+      link.download = filename;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    },
+    onCleared: () => { countedVets = {}; countedSms = new Set(); }
+  });
+  document.getElementById('menuItemStats').onclick = () => {
+    closeMenu();
+    statsView.hidden = false;
+    void view.open();
+  };
+  document.getElementById('btnBackStats').onclick = closeStats;
+  // Deletes old days even when nothing is counted.
+  void statsBook.read().catch(err => logger.captureError('stats', err, { action: 'read' }));
+}
+
+function formSignature(t: VettingType): string {
+  const kept = (o = {}) => Object.entries(o).filter(([, v]) => v).sort(([a], [b]) => a < b ? -1 : 1);
+  return JSON.stringify([kept(formValues[t.id]), kept(itemStatus[t.id]), activeDiyState[t.id] ?? [], activeOutcomeState[t.id] ?? '']);
+}
+const markCopied = (t: VettingType, code = '') => {
+  copiedForms[t.id] = formSignature(t);
+  countVet(t, code);
+  updateCallerLine();
+};
+
+/** Full ID numbers in the form that belong to the customer in View 360, not to someone else. */
+function idsInForm(): string[] {
+  return types.flatMap(t => [...t.required, ...(t.optional || [])].flatMap(it => {
+    const value = String(formValues[t.id]?.[it.id] ?? '').trim();
+    return it.v360 === 'idNumber' && !it.v360PasteOnly && lengthState(it, value) === 'ok' ? [value] : [];
+  }));
+}
+
+/** Whether an ID number in View 360 belongs to someone other than the customer in the form. */
+function isOtherCustomer(idNumber: string): boolean {
+  const linked = view360?.refs.idNumber?.values[0];
+  const ids = linked ? [linked] : idsInForm();
+  return idNumber !== '' && ids.length > 0 && !ids.some(id => sameIdNumber(id, idNumber));
+}
+
+/** The calling number, but only when the form is surely about this customer and no other call has started since. */
+function numberForCustomer(idNumber: string): string {
+  const linked = view360?.refs.idNumber?.values[0];
+  const ids = linked ? [linked] : idsInForm();
+  const same = idNumber !== '' && ids.length > 0 && ids.every(id => sameIdNumber(id, idNumber));
+  return same && formCall === calls.id ? callerNumber(callingNumber) : '';
+}
+
+const isNewCall = () => isOccupied() && formCall !== calls.id;
+
+/** Says that someone else is calling while the last customer is still in the form. Changes nothing by itself. */
+function updateCallerLine() {
+  if (!isOccupied()) formCall = calls.id;
+  const ids = idsInForm().join();
+  if (ids !== typedIds) {
+    typedIds = ids;
+    typedWhileShown = shownId;
+  }
+  // A customer who gives a wrong ID number is not a new customer: View 360 has to move on as well.
+  const movedOn = !!view360 || shownId !== typedWhileShown;
+  const who = isNewCall() ? 'New caller'
+    : !calls.number && isOccupied() && movedOn && isOtherCustomer(shownId) ? 'New customer in 360' : '';
+  if (!who) {
+    messages.clear('caller');
+    return;
+  }
+  const left = types.filter(t => hasWork(t, t.id !== activeTypeId) && copiedForms[t.id] !== formSignature(t)).map(t => t.name);
+  const names = left.length > 2 ? `${left[0]} and ${left.length - 1} more` : left.join(' and ');
+  messages.show({
+    key: 'caller', reason: `${who} ${isNewCall() ? calls.id : shownId}`, ms: 0, behind: true, tone: 'warn', text: names ? `${who}, ${names} not copied` : who,
+    actions: [{ label: 'Clear', run: clearCall }]
+  });
+}
+
+function onCaller(tab: number, number: string, call: string) {
+  const typedByHand = !calls.number && callingNumber !== autoNumber && callerNumber(callingNumber) === number;
+  const before = calls.id;
+  const wasGone = !calls.number;
+  if (calls.report(tab, number, call)) {
+    if (!isOccupied()) {
+      disarmPaste();
+      fillCaller();
+      syncForm();
+      glowCaller();
+    } else if (typedByHand && formCall === before) {
+      // The agent typed this number before it was reported, so it is the same call.
+      formCall = calls.id;
+    }
+  } else if (wasGone && calls.number && !callingNumber && !isOccupied()) {
+    // The same call is back, and the form was cleared in between.
+    fillCaller();
+    syncForm();
+  }
+  updateMiddleActionButton();
+  updateCallerLine();
+}
+
+/** Asks open View 360 pages what is on screen, and notices when they are gone. */
+async function watchView360() {
+  if (!chrome.tabs?.query) return;
+  const hello = (tab: number): Promise<unknown> => chrome.tabs.sendMessage(tab, { type: V360_HELLO });
+  const gone = (tab: number) => {
+    calls.tabClosed(tab);
+    updateCallerLine();
+  };
+  chrome.tabs.onRemoved?.addListener(gone);
+  chrome.tabs.onUpdated?.addListener((tab, change) => {
+    if (change.status !== 'complete' || !calls.isWatching(tab)) return;
+    // The tab may have left View 360. After a reload, the page needs a moment before it can answer.
+    setTimeout(() => { hello(tab).catch(() => gone(tab)); }, 2000);
+  });
+  // Other tabs have nothing of ours listening, so asking them fails and does no harm.
+  for (const { id } of await chrome.tabs.query({})) {
+    if (id !== undefined) hello(id).catch(() => {});
+  }
+}
+
+function paintStatus(id) {
+  const row = mainForm.querySelector(`.item-row[data-id="${id}"]`);
+  if (!row) return;
+  const status = curStatus()[id];
+  for (const el of [row.querySelector('.material-field'), row.querySelector('.mat-underline-track')]) {
+    if (!el) continue;
+    el.classList.remove('status-passed', 'status-failed');
+    if (status) el.classList.add(`status-${status}`);
+  }
+  row.querySelector('[data-status-btn="failed"]')?.classList.toggle('active', status === 'failed');
+  updateRowGuide(id);
+}
+
+/**
+ * Fails an answer that does not match View 360, and clears that fail once it matches. A match needs no mark,
+ * because a filled field already counts as passed.
+ * `final`: a mismatch may fail it now. `changed`: the agent just edited it, so an earlier fail no longer applies.
+ */
+function applyAutoStatus(id, final, changed) {
+  const it = findItem(id);
+  const ref = refFor(it);
+  if (!it || !ref) return;
+  // Editing an answer that View 360 can fully check starts over from any manual mark.
+  if (changed && ref.complete && ref.values.length > 0) delete manualStatus[activeTypeId]?.[id];
+  if (manualStatus[activeTypeId]?.[id]) return;
+  const typed = String(curValues()[id] ?? '');
+  let decided = verdict(it.v360, typed, ref, final);
+  if (decided === 'passed' && it.group) {
+    const t = curType();
+    const repeated = [...t.required, ...t.optional].some(x => x.group === it.group && x.id !== id && sameNumber(typed, String(curValues()[x.id] ?? '')));
+    if (repeated) {
+      decided = final ? 'failed' : null;
+      if (final && curStatus()[id] !== 'failed') showBanner('Same number given twice', null, null, 3000, 'warn');
+    }
+  }
+  if (!decided && !changed) return;
+  const result = decided === 'failed' ? 'failed' : null;
+  const current = curStatus()[id] ?? null;
+  if (current === result) return;
+  curStatus()[id] = result;
+  paintStatus(id);
+  updateTiedGroupBrackets();
+  updateSecondaryCounter();
+  renderCallbackPanelOnly();
+  syncForm();
+}
+
+/** The grey View 360 value of an empty secondary question. A tied pair never offers the same number twice. */
+function answerHint(it): string {
+  const ref = isPrimaryItem(it) ? null : refFor(it);
+  const answerOf = x => String(curValues()[x.id] ?? '').trim();
+  if (ref?.available !== true || answerOf(it)) return '';
+  if (!it.group) return hintText(it.v360, ref);
+  const pair = pairOf(it);
+  const values = ref.values.filter(n => !pair.some(x => sameNumber(n, answerOf(x))));
+  return hintText(it.v360, { ...ref, values }, pair.filter(x => !answerOf(x)).indexOf(it));
+}
+
+/** All fields tied together with this one, itself included. */
+function pairOf(it): VettingField[] {
+  const t = curType();
+  return it?.group ? [...t.required, ...t.optional].filter(x => x.group === it.group) : [];
+}
+
+/** The customer said what View 360 shows: puts it in an empty secondary box. Returns whether it did. */
+function fillSaid(input): boolean {
+  const it = findItem(input.dataset.id);
+  const hint = it && !input.value && curStatus()[it.id] !== 'failed' ? answerHint(it) : '';
+  if (!hint) return false;
+  stopAutoClear();
+  disarmPaste();
+  setFieldValue(input, it.id, hint);
+  glowFields([it.id]);
+  return true;
+}
+
+/** The next empty question that can be asked, after this one. */
+function nextToAsk(input): HTMLInputElement | undefined {
+  const inputs = [...mainForm.querySelectorAll('.mat-input')];
+  return inputs.slice(inputs.indexOf(input) + 1).find(x => {
+    const it = findItem(x.dataset.id);
+    return !x.value && !isPrimaryItem(it) && refFor(it)?.available === true && curStatus()[it.id] !== 'failed';
+  });
+}
+
+/** Marks whether View 360 lets the agent ask this, with its value as a hint. A hint is never an answer. */
+function updateView360Mark(it, row) {
+  const mark = row.querySelector('.v360-mark');
+  const box = row.querySelector('.material-field');
+  const input = row.querySelector('.mat-input');
+  if (!mark || !box || !input) return;
+  const ref = isPrimaryItem(it) ? null : refFor(it);
+  const typed = String(curValues()[it.id] ?? '').trim();
+  const blocked = ref?.available === false;
+  let text = '', title = '', hint = '', kind = '';
+  if (blocked) {
+    text = unavailableReason(it.v360, ref);
+    title = 'View 360 shows this cannot be used for the customer. An answer here does not count.';
+  } else if (!typed && ref?.available) {
+    hint = answerHint(it);
+    if (!hint) {
+      text = 'Can ask';
+      title = 'View 360 has this for the customer';
+    }
+  } else if (typed && refFor(it)?.values.length && !row.contains(document.activeElement)
+    && curStatus()[it.id] !== 'failed' && !manualStatus[activeTypeId]?.[it.id] && !verdict(it.v360, typed, refFor(it), true)) {
+    text = '360 ?';
+    title = 'Not confirmed by what is on screen in View 360. Check it yourself.';
+    kind = 'unsure';
+  }
+  // An empty field has room for the words where the answer goes. Next to the label they would cover it.
+  mark.textContent = typed ? text : '';
+  mark.title = title;
+  mark.className = `v360-mark ${kind}`;
+  input.placeholder = hint || (typed ? '' : text);
+  input.title = typed ? '' : title;
+  const said = row.querySelector('.said-btn');
+  said.textContent = hint && curStatus()[it.id] !== 'failed' ? saidText(hint) : '';
+  box.classList.toggle('cannot-ask', blocked);
+}
+
+function recheckAnswers() {
+  const t = curType();
+  if (!t) return;
+  for (const it of [...t.required, ...t.optional]) {
+    if (!it.v360) continue;
+    const typing = document.activeElement?.id === `inp_${it.id}`;
+    applyAutoStatus(it.id, !typing, false);
+    updateRowGuide(it.id);
+  }
+  updateSecondaryCounter();
+  renderCallbackPanelOnly();
+  syncForm();
+}
+
+/** Returns an undo for what View 360 is about to fill. Fields the agent edits afterwards are left alone. */
+function rememberForms() {
+  const before = { values: structuredClone(formValues), status: structuredClone(itemStatus), manual: structuredClone(manualStatus), view360, filledTypes };
+  let after = null;
+  queueMicrotask(() => { after = { values: structuredClone(formValues), status: structuredClone(itemStatus) }; });
+  return () => {
+    for (const [typeId, values] of Object.entries(after?.values ?? {})) {
+      for (const [id, value] of Object.entries(values)) {
+        const status = itemStatus[typeId]?.[id] ?? null;
+        if (formValues[typeId]?.[id] !== value || status !== (after.status[typeId]?.[id] ?? null)) continue;
+        formValues[typeId][id] = before.values[typeId]?.[id] ?? '';
+        (itemStatus[typeId] ??= {})[id] = before.status[typeId]?.[id] ?? null;
+        if (before.manual[typeId]?.[id]) (manualStatus[typeId] ??= {})[id] = true;
+      }
+    }
+    view360 = before.view360;
+    filledTypes = before.filledTypes;
+    renderForm();
+  };
+}
+
+function glowFields(ids: string[]) {
+  ids.forEach((id, i) => {
+    const box = mainForm.querySelector<HTMLElement>(`.item-row[data-id="${id}"] .material-field`);
+    if (!box) return;
+    box.style.setProperty('--glow-delay', `${i * 90}ms`);
+    box.classList.add('just-filled');
+    setTimeout(() => box.classList.remove('just-filled'), 1200 + i * 90);
+  });
+}
+
+/** The agent pressed Send in View 360: its details win, and a new customer starts with an empty form. */
+function receiveCustomer(snapshot: V360Snapshot) {
+  stopAutoClear();
+  disarmPaste();
+  const idNumber = snapshot.refs.idNumber?.values[0] ?? '';
+  const isNew = isNewCall() || isOtherCustomer(idNumber);
+  let undo;
+  if (isNew) {
+    const restore = resetCall();
+    undo = restore;
+  } else {
+    undo = rememberForms();
+  }
+  view360 = snapshot;
+  shownId = idNumber;
+  filledTypes = new Set();
+  const filled = types.filter(t => t === curType() || hasWork(t)).map(t => ({ t, ids: fillType(t, true) }));
+  renderForm();
+  recheckAnswers();
+  glowFields(filled.find(f => f.t === curType())?.ids ?? []);
+  messages.show({ key: 'customer', text: 'Filled from 360', ms: 6000, actions: [{ label: 'Undo', run: undo }] });
+}
+
+if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
+  chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
+    if (sender.id !== chrome.runtime.id || !isView360Url(sender.url)) return;
+    if (isPageReport(message)) {
+      if (message.type === V360_CALLER) onCaller(sender.tab?.id ?? -1, callerNumber(message.number), callHash(message.call));
+      else {
+        shownId = message.idNumber;
+        updateCallerLine();
+      }
+      sendResponse({ ok: true });
+      return;
+    }
+    if (isNumberQuestion(message)) {
+      sendResponse({ number: numberForCustomer(message.idNumber) });
+      return;
+    }
+    if (!isV360Message(message)) return;
+    const { type, snapshot } = message;
+    if (type !== V360_LINK) {
+      const sameCustomer = view360?.msisdn === snapshot.msisdn;
+      if (sameCustomer) {
+        view360 = snapshot;
+        recheckAnswers();
+      }
+      sendResponse({ ok: sameCustomer });
+      return;
+    }
+    receiveCustomer(snapshot);
+    countUse('link');
+    sendResponse({ ok: true });
+  });
 }
 
 function renderItemList(items, kind, st) {
@@ -1576,15 +1746,11 @@ function renderItemList(items, kind, st) {
 }
 
 function renderCallbackPanelHtml(t, st) {
-  const cb = getCallbackInfo(t, st, curValues());
+  const cb = getCallbackInfo(t, st);
   if (!cb.show) return '';
 
-  if (cb.policy && cb.policyDirective) {
-    return `<div class="saka-callback-panel primary-failed policy-violation-panel" title="Policy Rule Violation"><span class="saka-callback-body"><b class="saka-hl">[POLICY VIOLATION]</b> ${escapeHtml(cb.policyDirective)}</span></div>`;
-  }
-
   if (cb.primary) {
-    return `<div class="saka-callback-panel primary-failed" title="Personal details failed (SAKA VMDA-0001). Stop vetting. Advise customer to visit Retail Centre / Care Desk with original ID. Do not probe further account details."><span class="saka-callback-body"><b class="saka-hl">Personal failed.</b> Stop. Refer to <strong>Retail/Care Desk</strong> with ID.</span></div>`;
+    return `<div class="saka-callback-panel primary-failed" title="Personal details failed. Stop vetting. Advise customer to visit Retail Centre / Care Desk with original ID. Do not probe further account details."><span class="saka-callback-body"><b class="saka-hl">Personal failed.</b> Stop. Refer to <strong>Retail/Care Desk</strong> with ID.</span></div>`;
   }
 
   const isAttempt2 = callAttempt === 2;
@@ -1614,7 +1780,7 @@ function renderCallbackPanelOnly() {
     btnAttempt.onclick = () => {
       callAttempt = callAttempt === 1 ? 2 : 1;
       renderCallbackPanelOnly();
-      syncPreview();
+      syncForm();
     };
   }
 }
@@ -1622,10 +1788,10 @@ function renderCallbackPanelOnly() {
 /* ==========================================================================
    Call-Wide Floating Key-Value Notepad (Call Companion)
    ========================================================================== */
-const callPadFab = document.getElementById('callPadFab');
 const callPadPopover = document.getElementById('callPadPopover');
 const callPadOverlay = document.getElementById('callPadOverlay');
 let smartCallPadInstance = null;
+const quickBook = document.getElementById('quickBook');
 
 async function initCallPad() {
   const storedData = await Storage.getMultiple([
@@ -1635,30 +1801,25 @@ async function initCallPad() {
     'vpad.callpad_keys'
   ]);
   const migration = migrateCallpadStorage(storedData);
-  let initialLines = migration.lines;
-
-  if (migration.keysToRemove.length > 0) {
-    for (const key of migration.keysToRemove) {
-      await Storage.remove(key);
-    }
-    await Storage.set('vpad.callpad_lines', initialLines);
+  const { pads, open } = readPads(await Storage.get('vpad.callpads', null), migration.lines);
+  const old = Object.keys(storedData);
+  if (old.length > 0) {
+    await Storage.set('vpad.callpads', { pads, open });
+    for (const key of old) await Storage.remove(key);
   }
 
-  const savedWrap = Boolean(await Storage.get('vpad.callpad_wrap', false));
-
-  const savedPos = await Storage.get('vpad.callpad_pos', null);
-  if (savedPos && typeof savedPos.x === 'number' && typeof savedPos.y === 'number') {
-    applyFabPosition(savedPos.x, savedPos.y);
-  }
+  const savedWrap = await Storage.get('vpad.callpad_wrap', true) !== false;
 
   if (callPadPopover) {
     smartCallPadInstance = new SmartCallPad({
       container: callPadPopover,
-      initialLines,
+      initialPads: pads,
+      initialOpen: open,
       initialWrap: savedWrap,
-      onSave: (lines) => {
-        Storage.set('vpad.callpad_lines', lines);
+      onSave: (all, at) => {
+        Storage.set('vpad.callpads', { pads: all, open: at });
       },
+      onClose: closeCallPad,
       onSaveWrap: (wrap) => {
         Storage.set('vpad.callpad_wrap', wrap);
       },
@@ -1668,12 +1829,11 @@ async function initCallPad() {
     });
   }
 
-  initCallPadFabDrag();
-
   if (callPadOverlay) callPadOverlay.onclick = closeCallPad;
 }
 
 function openCallPad() {
+  countUse('callpad');
   if (callPadPopover) {
     callPadPopover.classList.add('open');
     callPadPopover.style.display = 'flex';
@@ -1700,90 +1860,42 @@ function toggleCallPad() {
   }
 }
 
-function applyFabPosition(x, y) {
-  if (!callPadFab) return;
-  const app = document.getElementById('app') || document.body;
-  const rect = app.getBoundingClientRect();
-  const maxX = Math.max(10, rect.width - 34);
-  const maxY = Math.max(10, rect.height - 34);
-  const clampedX = Math.max(6, Math.min(maxX, x));
-  const clampedY = Math.max(6, Math.min(maxY, y));
-  callPadFab.style.left = `${clampedX}px`;
-  callPadFab.style.top = `${clampedY}px`;
-  callPadFab.style.right = 'auto';
-  callPadFab.style.bottom = 'auto';
-}
-
-function initCallPadFabDrag() {
-  if (!callPadFab) return;
-  let isDragging = false;
-  let hasMoved = false;
-  let startX = 0, startY = 0;
-  let origLeft = 0, origTop = 0;
-
-  const onPointerMove = (e) => {
-    if (!isDragging) return;
-    const clientX = e.clientX ?? (e.touches && e.touches[0].clientX);
-    const clientY = e.clientY ?? (e.touches && e.touches[0].clientY);
-    const dx = clientX - startX;
-    const dy = clientY - startY;
-
-    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
-      hasMoved = true;
-      if (e.cancelable) e.preventDefault();
-      applyFabPosition(origLeft + dx, origTop + dy);
-    }
-  };
-
-  const onPointerUp = () => {
-    if (!isDragging) return;
-    isDragging = false;
-    callPadFab.classList.remove('is-dragging');
-    window.removeEventListener('mousemove', onPointerMove);
-    window.removeEventListener('mouseup', onPointerUp);
-    window.removeEventListener('touchmove', onPointerMove);
-    window.removeEventListener('touchend', onPointerUp);
-
-    if (hasMoved) {
-      const appRect = (document.getElementById('app') || document.body).getBoundingClientRect();
-      const rect = callPadFab.getBoundingClientRect();
-      Storage.set('vpad.callpad_pos', {
-        x: rect.left - appRect.left,
-        y: rect.top - appRect.top
-      });
-      setTimeout(() => { hasMoved = false; }, 50);
-    }
-  };
-
-  const onPointerDown = (e) => {
-    isDragging = true;
-    hasMoved = false;
-    callPadFab.classList.add('is-dragging');
-    const clientX = e.clientX ?? (e.touches && e.touches[0].clientX);
-    const clientY = e.clientY ?? (e.touches && e.touches[0].clientY);
-    startX = clientX;
-    startY = clientY;
-
-    const rect = callPadFab.getBoundingClientRect();
-    const appRect = (document.getElementById('app') || document.body).getBoundingClientRect();
-    origLeft = rect.left - appRect.left;
-    origTop = rect.top - appRect.top;
-
-    window.addEventListener('mousemove', onPointerMove, { passive: false });
-    window.addEventListener('mouseup', onPointerUp);
-    window.addEventListener('touchmove', onPointerMove, { passive: false });
-    window.addEventListener('touchend', onPointerUp);
-  };
-
-  callPadFab.addEventListener('mousedown', onPointerDown);
-  callPadFab.addEventListener('touchstart', onPointerDown, { passive: false });
-  callPadFab.addEventListener('click', () => {
-    if (hasMoved) {
-      hasMoved = false;
-      return;
-    }
-    toggleCallPad();
+async function initQuickNotes() {
+  const main = document.getElementById('quickMain');
+  const quickNotes = new QuickNotes(document.getElementById('quickNotes'), document.getElementById('quickNotesOverlay'), defaultConfig.quickNotes, {
+    sms: (id, values) => {
+      const template = quickSmsTemplates.find(s => s.id === id) ?? DEFAULT_QUICK_SMS.find(s => s.id === id);
+      return resolveTemplateText(template?.text, values);
+    },
+    copy: writeToClipboard,
+    shrinkTo: () => main.getBoundingClientRect(),
+    count: (group, id, action) => { count([{ group, id, action }], true); },
+    saveChoices: choices => Storage.set('vpad.quick_notes', choices),
+    onNoteCopied: note => messages.show(copiedMessage(note)),
+    onOpen: isOpen => messages.hold(isOpen),
+    onCopyFailed: () => showBanner('Could not copy. Try again', null, null, 3000, 'error')
   });
+  quickNotes.setChoices(await Storage.get('vpad.quick_notes', null));
+
+  const button = new QuickButton({
+    dock: document.getElementById('quickDock'),
+    main,
+    area: document.getElementById('app'),
+    topBar: document.querySelector('.top-nav'),
+    bottomBars: [document.querySelector('.footer-bar'), document.getElementById('noteBar')],
+    onMoved: place => {
+      void Storage.set('vpad.quick_button', place);
+      setTimeout(() => messages.fit(), 200);
+    }
+  });
+  button.setPlace(readPlace(await Storage.get('vpad.quick_button', null)));
+  messages.fit();
+  main.onclick = () => {
+    countUse('quick');
+    quickNotes.open();
+  };
+  document.getElementById('quickPad').onclick = toggleCallPad;
+  quickBook.onclick = toggleNotesView;
 }
 
 function switchToType(targetId) {
@@ -1794,20 +1906,80 @@ function switchToType(targetId) {
   }
   Storage.set('vpad.active', targetId);
   renderForm();
-  updateCommentInput();
   const emptyInp = mainForm.querySelector('.mat-input:not([value]), .mat-input[value=""]');
   if (emptyInp) emptyInp.focus();
 }
 
+/* ==========================================================================
+   Saved Contacts (types that only send an SMS)
+   ========================================================================== */
+const CONTACTS_KEY = 'vpad.contacts';
+/** Where the transaction code sits among the customer's details, so that Clear and Undo cover it. */
+const CODE_ID = '_code';
+const contactsRoot = document.getElementById('contactsView');
+let shownContactsType = '';
+/** The type whose contacts are in the view. Kept when another type is opened, because a save may still be running. */
+let contactsOwner = '';
+
+const contactsView = new ContactsView(contactsRoot, {
+  hint: () => curType()?.contacts?.hint ?? '',
+  load: async () => readBook((await Storage.get(CONTACTS_KEY, {}))?.[contactsOwner]),
+  save: async book => Storage.set(CONTACTS_KEY, { ...await Storage.get(CONTACTS_KEY, {}), [contactsOwner]: book }),
+  getCode: () => String(curValues()[CODE_ID] ?? ''),
+  setCode: code => {
+    curValues()[CODE_ID] = code;
+    stopAutoClear();
+    syncForm();
+  },
+  copy: async (contact, code) => {
+    const t = curType();
+    const { sms, name, phone, code: codeName } = t.contacts;
+    const template = quickSmsTemplates.find(s => s.id === sms) ?? DEFAULT_QUICK_SMS.find(s => s.id === sms);
+    const text = resolveTemplateText(template?.text, { [name]: contact.name, [phone]: contact.phone, [codeName]: code });
+    const ok = text !== '' && await writeToClipboard(text);
+    if (ok) {
+      markCopied(t, code);
+      countUse('book');
+    }
+    return ok;
+  },
+  say: (text, action) => showBanner(text, action?.label, action?.run, action ? 8000 : 2500)
+});
+
+/** Swaps the questions and the footer for the contacts, or back. */
+function renderContacts(t: VettingType | undefined): boolean {
+  const on = !!t?.contacts;
+  document.body.classList.toggle('contacts-mode', on);
+  contactsRoot.hidden = !on;
+  if (on) {
+    contactsOwner = t.id;
+    mainForm.innerHTML = '';
+    const arrived = shownContactsType !== t.id;
+    if (arrived) contactsView.close();
+    void contactsView.render(arrived);
+    syncForm();
+  } else {
+    document.body.classList.remove('dock-open');
+  }
+  shownContactsType = on ? t.id : '';
+  return on;
+}
+
 function renderForm() {
-  closePrecheckPopover();
+  // A pick may redraw the form, and still shows its tile.
+  if (declineState !== 'ticking') removeDecline();
   closeInfoPopover();
   const t = curType();
+  if (renderContacts(t)) return;
   if (!t) {
     mainForm.innerHTML = '<div style="padding:24px 16px;text-align:center;color:var(--text-muted);font-size:11px;">No vetting type selected</div>';
-    syncPreview();
+    syncForm();
     return;
   }
+  disarmPaste();
+  const callerId = callerField(t)?.id;
+  if (callerId && curValues()[callerId] === undefined) curValues()[callerId] = callingNumber;
+  fillFromView360();
   const st = curStatus();
 
   let html = '';
@@ -1837,13 +2009,13 @@ function renderForm() {
   setupInfoPopovers();
   renderOutcomeChips(t);
   renderDiyChips(t);
-  syncPreview();
+  syncForm();
 }
 
 function renderOutcomeChips(t: VettingType | undefined) {
   const outcomeRow = document.getElementById('outcomeChipsRow');
   if (!outcomeRow) return;
-  if (!t || !Array.isArray(t.outcomes) || t.outcomes.length === 0) {
+  if (!t || !Array.isArray(t.outcomes) || t.outcomes.length < 2) {
     outcomeRow.style.display = 'none';
     outcomeRow.innerHTML = '';
     return;
@@ -1874,7 +2046,7 @@ function renderOutcomeChips(t: VettingType | undefined) {
 
       activeOutcomeState[t.id] = outcomeId;
       renderOutcomeChips(t);
-      syncPreview();
+      syncForm();
     };
   });
 }
@@ -1917,17 +2089,24 @@ function renderDiyChips(t) {
         // Deselect: remove from state, do not copy
         activeDiyState[t.id].splice(idx, 1);
         renderDiyChips(t);
-        syncPreview();
+        syncForm();
         return;
       }
 
       // Select: add to state
       activeDiyState[t.id].push(diyId);
       renderDiyChips(t);
-      syncPreview();
+      syncForm();
 
+      countUse('diy');
       const diy = t.diyActions?.find(d => d.id === diyId);
       if (!diy || !diy.smsId) return;
+      const countSms = () => {
+        const key = JSON.stringify([t.id, diy.smsId]);
+        if (countedSms.has(key)) return;
+        countedSms.add(key);
+        countDiy(diy.smsId);
+      };
 
       const foundTpl = quickSmsTemplates.find(s => s.id === diy.smsId);
       if (!foundTpl || !foundTpl.text) return;
@@ -1991,9 +2170,9 @@ function renderDiyChips(t) {
 
       const remainingVars = parseTemplateVariables(smsText);
       if (remainingVars.length > 0) {
-        openVarFillModal(foundTpl, 'sms', formPrefills);
+        openVarFillModal(foundTpl, 'sms', formPrefills, countSms);
       } else {
-        await writeToClipboard(smsText);
+        if (await writeToClipboard(smsText)) countSms();
         const updatedChip = diyRow.querySelector<HTMLElement>(`.diy-chip[data-diy-id="${diyId}"]`);
         if (updatedChip) {
           const textEl = updatedChip.querySelector<HTMLElement>('.diy-chip-text');
@@ -2012,10 +2191,16 @@ function renderDiyChips(t) {
   });
 }
 
+/** Underline slots follow the phone format. Other fields keep their full length. */
+function guideSlots(it, value: string): number {
+  return it.phone ? expectedLength(it, value) : it.len;
+}
+
+const COUNT_OK_ICON = '<svg width="11" height="11" viewBox="0 0 24 24" aria-label="Complete"><circle cx="12" cy="12" r="11" fill="currentColor"/><path d="m7 12.5 3.5 3.5L17 9" fill="none" stroke="var(--bg-panel)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
 function createRowHtml(it, kind, _idx) {
-  if (it.compactChip) {
-    return '';
-  }
+  // Rules that stop the vetting are behind the Decline button.
+  if (it.compactChip && it.itemType === 'policy') return '';
 
   let val = curValues()[it.id];
   const hasStatus = !!curStatus()[it.id];
@@ -2024,14 +2209,14 @@ function createRowHtml(it, kind, _idx) {
     curValues()[it.id] = val;
   }
   const isFilled = String(val ?? '').trim().length > 0;
-  const isMandatory = kind === 'mandatory';
+  const isMandatory = kind === 'mandatory' && !it.notRequired;
   const st = curStatus()[it.id] || '';
   const isExpanded = isFilled || !!st;
 
   let underlineHtml = '';
   if (it.len > 0) {
     let slots = '';
-    for (let i = 0; i < it.len; i++) {
+    for (let i = 0; i < guideSlots(it, String(val ?? '')); i++) {
       slots += `<span class="slot" data-slot-idx="${i}"></span>`;
     }
     underlineHtml = `
@@ -2051,25 +2236,13 @@ function createRowHtml(it, kind, _idx) {
   const lblTitle = lblHint ? `${lblMain} (${lblHint})` : lblMain;
 
   const infoBtnHtml = it.info ? `
-    <button type="button" class="mat-info-btn" data-info-id="${it.id}" title="SAKA Guideline" aria-label="View SAKA guidelines for ${escapeHtml(lblMain)}">
+    <button type="button" class="mat-info-btn" data-info-id="${it.id}" aria-label="View guidelines for ${escapeHtml(lblMain)}">
       ${renderIcon('Info', { size: 10, strokeWidth: 2.6 })}
     </button>
   ` : '';
 
   const isVetted = isVettingItem(it);
-  const t = curType();
-  const compactChips = (t?.optional || []).filter(x => x.compactChip && x.attachTo === it.id);
-  const hasPrechecks = compactChips.length > 0;
-
   let statusButtonsHtml = '';
-  if (hasPrechecks) {
-    const meta = getPrecheckTriggerMeta(it.id, compactChips);
-    statusButtonsHtml += `
-      <button type="button" class="precheck-trigger-btn ${meta.statusClass}" data-precheck-trigger="${it.id}" title="${escapeHtml(meta.title)}" aria-label="Pre-checks for ${escapeHtml(lblMain)}">
-        ${meta.iconHtml}
-      </button>
-    `;
-  }
   if (isVetted) {
     statusButtonsHtml += `
       <button type="button" class="pf-btn fail ${st === 'failed' ? 'active' : ''}" data-status-btn="failed" data-id="${it.id}" title="Mark as Failed" aria-label="Mark ${escapeHtml(lblMain)} as Failed">
@@ -2120,6 +2293,8 @@ function createRowHtml(it, kind, _idx) {
             ${infoBtnHtml}
           </label>
           <div class="field-top-meta">
+            <span class="paste-ask"></span>
+            ${isVetted ? '<button type="button" class="said-btn" tabindex="-1"></button><span class="v360-mark"></span>' : ''}
             ${it.len > 0 ? `<span class="field-counter" id="cnt_${it.id}"></span>` : ''}
           </div>
           ${it.multiline
@@ -2168,25 +2343,39 @@ function updateRowGuide(itemId) {
   const hasStatus = !!curStatus()[itemId];
 
   fieldBox.classList.toggle('has-value', n > 0);
-  fieldBox.classList.toggle('expanded', n > 0 || isFocused || hasStatus);
+  updateView360Mark(it, row);
+  fieldBox.classList.toggle('expanded', n > 0 || isFocused || hasStatus || !!input.placeholder);
 
   if (track && it.len > 0) {
+    const slotCount = guideSlots(it, val);
+    while (track.children.length > slotCount) track.lastElementChild?.remove();
+    while (track.children.length < slotCount) {
+      const slot = document.createElement('span');
+      slot.className = 'slot';
+      track.append(slot);
+    }
     const slots = track.querySelectorAll('.slot');
     slots.forEach((slot, idx) => {
       slot.classList.toggle('filled', idx < n);
       // Only highlight cursor slot if focused and not full, NEVER when empty and blurred!
-      slot.classList.toggle('current', isFocused && idx === n && n < it.len);
+      slot.classList.toggle('current', isFocused && idx === n && n < slotCount);
     });
 
     if (counter) {
       if (n > 0) {
         counter.classList.add('visible');
-        counter.textContent = `${n}/${it.len}${n === it.len ? ' ✓' : ''}`;
-        counter.classList.toggle('match', n === it.len);
-        counter.classList.toggle('overflow', n > it.len);
+        const state = lengthState(it, val);
+        const failed = curStatus()[itemId] === 'failed';
+        const icon = failed ? '' : state === 'ok' ? COUNT_OK_ICON
+          : state === 'over' ? renderIcon('AlertTriangle', { size: 11, strokeWidth: 2.6 }) : '';
+        counter.innerHTML = `<span>${n}/${expectedLength(it, val)}</span>${icon}`;
+        counter.classList.toggle('match', state === 'ok' && !failed);
+        counter.classList.toggle('overflow', state === 'over' && !failed);
+        counter.classList.toggle('failed', failed);
       } else {
         counter.classList.remove('visible');
         counter.textContent = '';
+        counter.classList.remove('match', 'overflow', 'failed');
       }
     }
   }
@@ -2195,6 +2384,152 @@ function updateRowGuide(itemId) {
 /* ==========================================================================
    Events & Status Pass / Fail
    ========================================================================== */
+function normalizePastedValue(item, rawText) {
+  if (!item || !rawText) return null;
+  const defVal = (item.defaultValue || '').trim().replace(/[\s-]+/g, '');
+  const targetLen = item.len || 0;
+
+  if (defVal && targetLen > defVal.length) {
+    const cleaned = rawText.replace(/[\s-]+/g, '');
+    const isDigitsOnly = /^\d+$/.test(defVal);
+
+    if (isDigitsOnly && /^\d+$/.test(cleaned)) {
+      const remainderLen = targetLen - defVal.length;
+      if (cleaned.length === remainderLen) {
+        return defVal + cleaned;
+      }
+      for (let k = 1; k < defVal.length; k++) {
+        const subPrefix = defVal.slice(k);
+        if (cleaned.length === targetLen - k && cleaned.startsWith(subPrefix)) {
+          return defVal.slice(0, k) + cleaned;
+        }
+      }
+    }
+    if (cleaned.length === targetLen && cleaned.startsWith(defVal)) {
+      return cleaned;
+    }
+  }
+  return null;
+}
+
+const PASTE_CONFIRM_MS = 5000;
+/** A paste that looked wrong and waits for a second click on the same field. */
+let armedPaste: { id: string; raw: string; timer: ReturnType<typeof setTimeout> } | null = null;
+
+function disarmPaste() {
+  if (!armedPaste) return;
+  clearTimeout(armedPaste.timer);
+  const row = mainForm.querySelector(`.item-row[data-id="${armedPaste.id}"]`);
+  armedPaste = null;
+  row?.querySelector('.material-field')?.classList.remove('asking');
+  const btn = row?.querySelector<HTMLElement>('.paste-btn');
+  btn?.classList.remove('armed');
+  btn?.querySelector('.ring')?.remove();
+  if (btn) btn.title = 'Paste from clipboard';
+  messages.clear('paste');
+}
+
+function armPaste(id: string, raw: string, reason: string) {
+  disarmPaste();
+  const row = mainForm.querySelector(`.item-row[data-id="${id}"]`);
+  const btn = row?.querySelector<HTMLElement>('.paste-btn');
+  if (!btn) return;
+  row.querySelector('.paste-ask').textContent = reason;
+  row.querySelector('.material-field').classList.add('asking');
+  btn.classList.add('armed');
+  btn.title = 'Click again to paste anyway';
+  btn.insertAdjacentHTML('beforeend', '<svg class="ring" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/></svg>');
+  armedPaste = { id, raw, timer: setTimeout(disarmPaste, PASTE_CONFIRM_MS) };
+  messages.show({ key: 'paste', text: 'Not pasted. Click again to paste anyway', ms: PASTE_CONFIRM_MS });
+}
+
+/** What the clipboard would put in the field, with a reason when it does not look right for it. */
+function readForField(item, raw: string): { text: string; problem: string } {
+  const flat = raw.replace(/\s*[\r\n]+\s*/g, ' ').trim();
+  const from360 = parseView360Text(raw);
+  const fromMpesa = from360 ? null : parseMpesaTxnText(raw);
+  let text = flat;
+  if (from360) {
+    text = (item?.v360 && from360[item.v360]) || '';
+    if (!text) return { text: flat, problem: 'Copied 360 text' };
+  } else if (fromMpesa) {
+    text = resolveMpesaPastedFieldValue(item, fromMpesa) ?? '';
+    if (!text) return { text: flat, problem: 'Copied M-PESA text' };
+  }
+  text = normalizePastedValue(item, text) ?? text;
+  const problem = pasteProblem(item, text);
+  if (item?.phone && !problem) text = cleanPhone(text);
+  return { text, problem };
+}
+
+function setFieldValue(input, id: string, value: string) {
+  input.value = value;
+  curValues()[id] = value;
+  if (value.trim()) recordFillingOrder(id);
+  applyAutoStatus(id, true, true);
+  paintStatus(id);
+  for (const x of pairOf(findItem(id))) updateRowGuide(x.id);
+  updateTiedGroupBrackets();
+  updateSecondaryCounter();
+  renderCallbackPanelOnly();
+  syncForm();
+}
+
+/** Returns true once something was pasted. */
+async function smartPasteField(input) {
+  const id = input?.dataset.id;
+  if (!id) return false;
+  try {
+    const raw = await navigator.clipboard.readText();
+    if (!raw.trim()) {
+      disarmPaste();
+      showBanner('Nothing copied', null, null, 2000);
+      return false;
+    }
+    const item = findItem(id);
+    const { text, problem } = readForField(item, raw);
+    const confirmed = armedPaste?.id === id && armedPaste.raw === raw;
+    if (problem && !confirmed) {
+      armPaste(id, raw, problem);
+      return false;
+    }
+    countUse('paste');
+    disarmPaste();
+    stopAutoClear();
+    const typeId = activeTypeId;
+    const old = { value: input.value, status: curStatus()[id] ?? null, manual: manualStatus[typeId]?.[id] };
+    setFieldValue(input, id, text);
+    input.focus();
+    if (problem) {
+      showBanner(`Pasted anyway into ${parseLabel(item.label).main}`, 'Undo', () => {
+        const field = mainForm.querySelector(`#inp_${id}`);
+        if (activeTypeId !== typeId || !field) return;
+        setFieldValue(field, id, old.value);
+        curStatus()[id] = old.status;
+        if (old.manual) markManual(id);
+        paintStatus(id);
+        updateSecondaryCounter();
+        syncForm();
+      }, 6000);
+    }
+    return true;
+  } catch (err) {
+    logger.captureError('clipboard', err, { action: 'smartPasteField' });
+    disarmPaste();
+    showBanner('Clipboard access denied', null, null, 2500, 'warn');
+    input.focus();
+    return false;
+  }
+}
+
+function keepPhoneDigits(input: HTMLInputElement) {
+  const cleaned = cleanPhone(input.value);
+  if (cleaned === input.value) return;
+  const caret = cleanPhone(input.value.slice(0, input.selectionStart ?? input.value.length)).length;
+  input.value = cleaned;
+  if (document.activeElement === input) input.setSelectionRange(caret, caret);
+}
+
 function bindFormEvents() {
   mainForm.querySelectorAll('.mat-input').forEach(input => {
     const box = input.closest('.material-field');
@@ -2237,22 +2572,45 @@ function bindFormEvents() {
       if (val.length === 0 && !hasStatus) {
         box.classList.remove('expanded');
       }
+      if (input.isConnected) applyAutoStatus(id, true, false);
       updateRowGuide(id);
     });
 
     input.addEventListener('input', () => {
       stopAutoClear();
+      disarmPaste();
+      const it = findItem(id);
+      if (it?.phone) keepPhoneDigits(input);
       curValues()[id] = input.value;
       if (input.value.trim().length > 0) {
         recordFillingOrder(id);
       }
+      // A complete number, ID or year can be judged at once. Amounts, dates and names wait until the field is left.
+      applyAutoStatus(id, !!it && isFullLength(it, input.value), true);
       updateRowGuide(id);
+      for (const x of pairOf(it)) if (x.id !== id) updateRowGuide(x.id);
       updateSecondaryCounter();
       renderCallbackPanelOnly();
-      syncPreview();
+      syncForm();
     });
 
+    const saidBtn = box.querySelector('.said-btn');
+    if (saidBtn) {
+      saidBtn.addEventListener('mousedown', e => e.preventDefault());
+      saidBtn.addEventListener('click', () => fillSaid(input));
+      input.closest('.item-row').addEventListener('dblclick', e => {
+        if (e.target.closest('button') || !fillSaid(input)) return;
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+      });
+    }
+
     input.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && fillSaid(input)) {
+        e.preventDefault();
+        nextToAsk(input)?.focus();
+        return;
+      }
       if (e.key === 'Enter') {
         if (input instanceof HTMLTextAreaElement) {
           if (e.shiftKey) {
@@ -2273,7 +2631,7 @@ function bindFormEvents() {
         if (nextIdx < inputs.length) {
           inputs[nextIdx].focus();
         } else {
-          document.getElementById('commentInput').focus();
+          btnCopy.focus();
         }
       }
     });
@@ -2304,40 +2662,7 @@ function bindFormEvents() {
       }
 
       renderCallbackPanelOnly();
-      syncPreview();
-    };
-  });
-
-  mainForm.querySelectorAll<HTMLElement>('[data-precheck-trigger]').forEach(btn => {
-    btn.onclick = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const parentId = btn.dataset.precheckTrigger;
-      if (!parentId) return;
-      showPrecheckPopover(btn, parentId);
-    };
-  });
-
-  mainForm.querySelectorAll<HTMLElement>('[data-precheck-chip]').forEach(btn => {
-    btn.onclick = () => {
-      stopAutoClear();
-      const id = btn.dataset.precheckChip;
-      if (!id) return;
-      const cur = curStatus()[id];
-      const newStatus = cur === 'failed' ? null : 'failed';
-      curStatus()[id] = newStatus;
-      if (newStatus) recordFillingOrder(id);
-
-      btn.classList.toggle('active', newStatus === 'failed');
-      const t = curType();
-      const chipItem = (t?.optional || []).find(x => x.id === id);
-      const shortLabel = chipItem ? chipItem.label.split('//')[0].trim() : 'Flag';
-      btn.innerHTML = newStatus === 'failed'
-        ? `${renderIcon('AlertTriangle', { size: 10, strokeWidth: 2.2 })} <span>${escapeHtml(shortLabel)}</span>`
-        : `<span>${escapeHtml(shortLabel)}</span>`;
-
-      renderCallbackPanelOnly();
-      syncPreview();
+      syncForm();
     };
   });
 
@@ -2361,7 +2686,7 @@ function bindFormEvents() {
           : `<span>Done</span>`;
       }
 
-      syncPreview();
+      syncForm();
     };
   });
 
@@ -2369,6 +2694,7 @@ function bindFormEvents() {
     btn.onclick = () => {
       stopAutoClear();
       const id = btn.dataset.id;
+      markManual(id);
       const cur = curStatus()[id];
 
       const newStatus = cur === 'failed' ? null : 'failed';
@@ -2394,10 +2720,11 @@ function bindFormEvents() {
 
       btn.classList.toggle('active', newStatus === 'failed');
 
+      updateRowGuide(id);
       updateTiedGroupBrackets();
       updateSecondaryCounter();
       renderCallbackPanelOnly();
-      syncPreview();
+      syncForm();
     };
   });
 
@@ -2406,126 +2733,9 @@ function bindFormEvents() {
     btnAttempt.onclick = () => {
       callAttempt = callAttempt === 1 ? 2 : 1;
       renderCallbackPanelOnly();
-      syncPreview();
+      syncForm();
     };
   }
-
-function normalizePastedValue(item, rawText) {
-  if (!item || !rawText) return null;
-  const defVal = (item.defaultValue || '').trim().replace(/[\s-]+/g, '');
-  const targetLen = item.len || 0;
-
-  if (defVal && targetLen > defVal.length) {
-    const cleaned = rawText.replace(/[\s-]+/g, '');
-    const isDigitsOnly = /^\d+$/.test(defVal);
-
-    if (isDigitsOnly && /^\d+$/.test(cleaned)) {
-      const remainderLen = targetLen - defVal.length;
-      if (cleaned.length === remainderLen) {
-        return defVal + cleaned;
-      }
-      for (let k = 1; k < defVal.length; k++) {
-        const subPrefix = defVal.slice(k);
-        if (cleaned.length === targetLen - k && cleaned.startsWith(subPrefix)) {
-          return defVal.slice(0, k) + cleaned;
-        }
-      }
-    }
-    if (cleaned.length === targetLen && cleaned.startsWith(defVal)) {
-      return cleaned;
-    }
-  }
-  return null;
-}
-
-async function smartPasteField(input) {
-  if (!input) return false;
-  const id = input.dataset.id;
-  if (!id) return false;
-  try {
-    const rawClipboard = await navigator.clipboard.readText();
-    const t = curType();
-    const allItems = t ? [...(t.required || []), ...(t.optional || [])] : [];
-    const item = allItems.find(x => x.id === id);
-    const parsedV360 = parseView360Text(rawClipboard);
-    const parsedMpesa = parseMpesaTxnText(rawClipboard);
-
-    let textToPaste = '';
-    let showUnmappedWarning = false;
-    let unmappedType = '';
-    const previousVal = input.value;
-
-    if (parsedV360) {
-      const mapping = item ? item.v360 : null;
-      if (mapping && parsedV360[mapping] !== undefined) {
-        textToPaste = parsedV360[mapping] || '';
-      } else {
-        textToPaste = rawClipboard.replace(/\s*[\r\n]+\s*/g, ' ').trim();
-        showUnmappedWarning = true;
-        unmappedType = 'View 360';
-      }
-    } else if (parsedMpesa) {
-      const resolved = resolveMpesaPastedFieldValue(item, parsedMpesa);
-      if (resolved !== null) {
-        textToPaste = resolved;
-      } else {
-        textToPaste = rawClipboard.replace(/\s*[\r\n]+\s*/g, ' ').trim();
-        showUnmappedWarning = true;
-        unmappedType = 'M-PESA statement';
-      }
-    } else {
-      textToPaste = rawClipboard.replace(/\s*[\r\n]+\s*/g, ' ').trim();
-    }
-
-    const normalized = normalizePastedValue(item, textToPaste);
-    if (normalized !== null) {
-      textToPaste = normalized;
-    }
-
-    input.value = textToPaste;
-    curValues()[id] = textToPaste;
-    if (textToPaste.trim().length > 0) {
-      recordFillingOrder(id);
-    }
-    stopAutoClear();
-    const box = input.closest('.material-field');
-    if (box) box.classList.add('expanded');
-    updateRowGuide(id);
-    updateSecondaryCounter();
-    syncPreview();
-    input.focus();
-
-    input.style.transition = 'background 0.2s ease';
-    input.style.background = 'var(--saf-emerald-soft)';
-    setTimeout(() => { input.style.background = 'transparent'; }, 400);
-
-    if (showUnmappedWarning) {
-      showBanner(
-        `Pasted raw text (no ${unmappedType || 'mapping'} for this field)`,
-        'Undo',
-        () => {
-          input.value = previousVal;
-          curValues()[id] = previousVal;
-          if (box && previousVal.length === 0 && !curStatus()[id]) {
-            box.classList.remove('expanded');
-          }
-          updateRowGuide(id);
-          updateSecondaryCounter();
-          syncPreview();
-          input.focus();
-        },
-        4000,
-        'warn'
-      );
-    }
-    return true;
-  } catch (err) {
-    logger.captureError('clipboard', err, { action: 'smartPasteField' });
-    showToast('Clipboard access denied', null, null, 2500, 'warn');
-    input.focus();
-    return false;
-  }
-}
 
   mainForm.querySelectorAll('.paste-btn').forEach(btn => {
     btn.onclick = async () => {
@@ -2534,12 +2744,11 @@ async function smartPasteField(input) {
       if (input) {
         const ok = await smartPasteField(input);
         if (ok) {
-          const origHtml = btn.innerHTML;
           btn.classList.add('copied-success');
           btn.innerHTML = renderIcon('Check', { size: 12, strokeWidth: 2.5 });
           setTimeout(() => {
             btn.classList.remove('copied-success');
-            btn.innerHTML = origHtml;
+            btn.innerHTML = renderIcon('ClipboardPaste', { size: 12 });
           }, 1000);
         }
       }
@@ -2548,382 +2757,63 @@ async function smartPasteField(input) {
 }
 
 /* ==========================================================================
-   Comment Handling & Suggestions Dropdown with Instant Deletion
+   Actions
    ========================================================================== */
-const commentInput = document.querySelector<HTMLTextAreaElement>('#commentInput');
-const commentFieldBox = document.getElementById('commentFieldBox');
-const commentSuggestionsMenu = document.getElementById('commentSuggestionsMenu');
-const notesLinePicker = document.getElementById('notesLinePicker');
-
-let notesMultilineEnabled = true;
-let notesMaxLinesValue = 4;
-
-let commentInputAutoExpand: AutoExpandController | null = attachAutoExpand(commentInput, {
-  maxLines: 4,
-  onResizeLines: (lines) => {
-    notesMaxLinesValue = lines;
-    Storage.set('vpad.notes_max_lines', lines);
-  }
-});
-
-function applyNotesMultilineState(isMulti: boolean, lines: number) {
-  if (!commentInput) return;
-  if (!isMulti) {
-    if (commentInputAutoExpand) {
-      commentInputAutoExpand.destroy();
-      commentInputAutoExpand = null;
-    }
-    commentInput.rows = 1;
-    commentInput.style.height = '22px';
-    commentInput.style.overflowY = 'hidden';
-    commentInput.style.resize = 'none';
-  } else {
-    commentInput.style.resize = 'vertical';
-    if (!commentInputAutoExpand) {
-      commentInputAutoExpand = attachAutoExpand(commentInput, {
-        maxLines: lines,
-        onResizeLines: (l) => {
-          notesMaxLinesValue = l;
-          Storage.set('vpad.notes_max_lines', l);
-        }
-      });
-    } else {
-      commentInputAutoExpand.setMaxLines(lines);
-    }
-    commentInputAutoExpand.adjustHeight();
-  }
-}
-
-async function loadNotesSettings() {
-  const savedMulti = await Storage.get('vpad.notes_multiline', true);
-  notesMultilineEnabled = savedMulti === true || savedMulti === 'true' || savedMulti === 1;
-  const savedLines = await Storage.get('vpad.notes_max_lines', 4);
-  notesMaxLinesValue = parseInt(String(savedLines), 10) || 4;
-  applyNotesMultilineState(notesMultilineEnabled, notesMaxLinesValue);
-}
-
-async function loadNotesMaxLines() {
-  await loadNotesSettings();
-}
-
-if (commentInput && notesLinePicker) {
-  commentInput.addEventListener('contextmenu', (e) => {
-    e.preventDefault();
-    if (!notesMultilineEnabled) return;
-    const curLines = notesMaxLinesValue;
-    notesLinePicker.querySelectorAll<HTMLElement>('.nlp-btn').forEach(btn => {
-      btn.classList.toggle('active', parseInt(btn.dataset.lines || '0', 10) === curLines);
-    });
-    notesLinePicker.style.display = 'flex';
-  });
-
-  document.addEventListener('click', (e) => {
-    if (notesLinePicker && e.target instanceof Node && !notesLinePicker.contains(e.target) && e.target !== commentInput) {
-      notesLinePicker.style.display = 'none';
-    }
-  });
-
-  notesLinePicker.querySelectorAll<HTMLElement>('.nlp-btn').forEach(btn => {
-    btn.onclick = (e) => {
-      e.stopPropagation();
-      const lines = parseInt(btn.dataset.lines || '0', 10);
-      if (lines) {
-        notesMaxLinesValue = lines;
-        Storage.set('vpad.notes_max_lines', lines);
-        applyNotesMultilineState(notesMultilineEnabled, notesMaxLinesValue);
-      }
-      notesLinePicker.style.display = 'none';
-    };
-  });
-}
-
-let activeSuggestionIdx = -1;
-let currentFilteredSuggestions = [];
-
-function highlightCommentMatch(text, query) {
-  if (!query) return escapeHtml(text);
-  const lowerText = text.toLowerCase();
-  const lowerQuery = query.toLowerCase();
-  const idx = lowerText.indexOf(lowerQuery);
-  if (idx === -1) return escapeHtml(text);
-  const before = escapeHtml(text.slice(0, idx));
-  const match = escapeHtml(text.slice(idx, idx + query.length));
-  const after = escapeHtml(text.slice(idx + query.length));
-  return `${before}<mark style="background:none;color:var(--saf-emerald);font-weight:700;">${match}</mark>${after}`;
-}
-
-function renderCommentSuggestions(filterQuery = '') {
-  if (!commentSuggestionsMenu) return;
-  const q = filterQuery.trim().toLowerCase();
-  const typeComments = curComments();
-  currentFilteredSuggestions = q
-    ? typeComments.filter(c => c.toLowerCase().includes(q))
-    : [...typeComments];
-
-  if (currentFilteredSuggestions.length === 0) {
-    closeCommentSuggestions();
-    return;
-  }
-
-  activeSuggestionIdx = -1;
-  commentSuggestionsMenu.innerHTML = currentFilteredSuggestions.map((c, idx) => `
-    <li role="option" data-idx="${idx}" data-val="${escapeHtml(c)}">
-      <span class="cs-text" title="${escapeHtml(c)}">${highlightCommentMatch(c, filterQuery.trim())}</span>
-      <button type="button" class="cs-del" data-del-comment="${escapeHtml(c)}" title="Remove this suggestion" aria-label="Delete ${escapeHtml(c)}">
-        ${renderIcon('X', { size: 10, strokeWidth: 2.5 })}
-      </button>
-    </li>
-  `).join('');
-
-  commentSuggestionsMenu.classList.add('open');
-}
-
-function closeCommentSuggestions() {
-  if (!commentSuggestionsMenu) return;
-  commentSuggestionsMenu.classList.remove('open');
-  commentSuggestionsMenu.innerHTML = '';
-  activeSuggestionIdx = -1;
-  currentFilteredSuggestions = [];
-}
-
-// Handle clicks inside suggestion menu (selection vs delete)
-if (commentSuggestionsMenu) {
-  // Use pointerdown to intercept before commentInput blur
-  commentSuggestionsMenu.addEventListener('pointerdown', (e) => {
-    const delBtn = e.target.closest('.cs-del');
-    if (delBtn) {
-      e.preventDefault();
-      e.stopPropagation();
-      const commentToDelete = delBtn.dataset.delComment;
-      const t = curType();
-      if (t && Array.isArray(t.comments)) {
-        const idx = t.comments.indexOf(commentToDelete);
-        if (idx !== -1) {
-          t.comments.splice(idx, 1);
-          saveTypes();
-          renderCommentSuggestions(commentInput.value);
-        }
-      }
-      return;
-    }
-
-    const li = e.target.closest('li[data-val]');
-    if (li) {
-      e.preventDefault();
-      stopAutoClear();
-      const val = li.dataset.val;
-      commentInput.value = val;
-      curValues()._comment = val;
-      const hasVal = val.length > 0;
-      commentFieldBox.classList.toggle('has-value', hasVal);
-      commentFieldBox.classList.toggle('expanded', hasVal);
-      closeCommentSuggestions();
-      syncPreview();
-      commentInput.focus();
-    }
-  });
-}
-
-// Close suggestion menu if clicking outside
-document.addEventListener('pointerdown', (e) => {
-  if (commentSuggestionsMenu && commentSuggestionsMenu.classList.contains('open')) {
-    if (!commentFieldBox.contains(e.target) && !commentSuggestionsMenu.contains(e.target)) {
-      closeCommentSuggestions();
-    }
-  }
-});
-
-commentInput.addEventListener('focus', () => {
-  commentFieldBox.classList.add('is-focused', 'expanded');
-  renderCommentSuggestions(commentInput.value);
-});
-
-commentInput.addEventListener('blur', () => {
-  commentFieldBox.classList.remove('is-focused');
-  if (commentInput.value.trim().length === 0) {
-    commentFieldBox.classList.remove('expanded');
-  }
-  // Delay close to allow pointer events on menu to resolve
-  setTimeout(() => {
-    if (!commentSuggestionsMenu.matches(':hover')) {
-      closeCommentSuggestions();
-    }
-  }, 120);
-});
-
-commentInput.addEventListener('input', () => {
-  stopAutoClear();
-  curValues()._comment = commentInput.value;
-  const hasVal = commentInput.value.length > 0;
-  commentFieldBox.classList.toggle('has-value', hasVal);
-  commentFieldBox.classList.toggle('expanded', hasVal || document.activeElement === commentInput);
-  renderCommentSuggestions(commentInput.value);
-  syncPreview();
-});
-
-commentInput.addEventListener('keydown', (e) => {
-  if (commentSuggestionsMenu && commentSuggestionsMenu.classList.contains('open') && currentFilteredSuggestions.length > 0) {
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      activeSuggestionIdx = (activeSuggestionIdx + 1) % currentFilteredSuggestions.length;
-      updateSuggestionHighlight();
-      return;
-    }
-    if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      activeSuggestionIdx = (activeSuggestionIdx - 1 + currentFilteredSuggestions.length) % currentFilteredSuggestions.length;
-      updateSuggestionHighlight();
-      return;
-    }
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      closeCommentSuggestions();
-      return;
-    }
-    if (e.key === 'Enter') {
-      if (activeSuggestionIdx >= 0 && activeSuggestionIdx < currentFilteredSuggestions.length) {
-        e.preventDefault();
-        stopAutoClear();
-        const selectedVal = currentFilteredSuggestions[activeSuggestionIdx];
-        commentInput.value = selectedVal;
-        curValues()._comment = selectedVal;
-        const hasVal = selectedVal.length > 0;
-        commentFieldBox.classList.toggle('has-value', hasVal);
-        commentFieldBox.classList.toggle('expanded', hasVal);
-        closeCommentSuggestions();
-        syncPreview();
-        return;
-      }
-    }
-  }
-
-  if (e.key === 'Enter') {
-    if (e.shiftKey && notesMultilineEnabled) {
-      setTimeout(() => {
-        if (commentInputAutoExpand) commentInputAutoExpand.adjustHeight();
-      }, 0);
-      return;
-    }
-    e.preventDefault();
-    closeCommentSuggestions();
-    doCopy();
-  }
-});
-
-function updateSuggestionHighlight() {
-  if (!commentSuggestionsMenu) return;
-  const items = commentSuggestionsMenu.querySelectorAll('li[data-idx]');
-  items.forEach((item, idx) => {
-    if (idx === activeSuggestionIdx) {
-      item.classList.add('active');
-      item.scrollIntoView({ block: 'nearest' });
-    } else {
-      item.classList.remove('active');
-    }
-  });
-}
-
-function updateCommentInput() {
-  const v = curValues()._comment || '';
-  commentInput.value = v;
-  const hasVal = v.length > 0;
-  commentFieldBox.classList.toggle('has-value', hasVal);
-  commentFieldBox.classList.toggle('expanded', hasVal || document.activeElement === commentInput);
-  if (commentInputAutoExpand) commentInputAutoExpand.adjustHeight();
-  closeCommentSuggestions();
-}
-
-/* ==========================================================================
-   Preview & Actions
-   ========================================================================== */
-const previewDrawer = document.getElementById('previewDrawer');
-const previewText = document.getElementById('previewText');
-const btnTogglePreview = document.getElementById('btnTogglePreview');
-
-btnTogglePreview.onclick = () => {
-  previewOpen = !previewOpen;
-  btnTogglePreview.classList.toggle('active', previewOpen);
-  previewDrawer.classList.toggle('open', previewOpen);
-  syncPreview();
-};
-
-function syncPreview() {
-  const txt = buildCopyText(curType());
-  if (txt) {
-    previewText.textContent = txt;
-    previewText.classList.remove('empty');
-  } else {
-    previewText.textContent = 'Nothing filled in yet';
-    previewText.classList.add('empty');
-  }
+function syncForm() {
+  shareCallingNumber();
   updateMiddleActionButton();
+  updateDeclineButton();
+  updateCallerLine();
 }
 
 const btnCopy = document.getElementById('btnCopy');
+let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 
-function hasFormContent(t) {
-  if (!t) return false;
-  const v = curValues();
-  const st = curStatus();
-  const allItems = [...(t.required || []), ...(t.optional || [])];
-  const itemMap = new Map(allItems.map(it => [it.id, it]));
-
-  const hasValues = Object.entries(v).some(([k, val]) => {
-    if (k === '_comment' || val === undefined || val === null || String(val).trim().length === 0) return false;
-    const it = itemMap.get(k);
-    if (it && it.defaultValue && it.omitDefault && String(val).trim() === it.defaultValue.trim() && !st[k]) {
-      return false;
-    }
-    return true;
-  });
-  const hasStatus = Object.values(st).some(Boolean);
-  const hasComment = Boolean((v._comment || '').trim());
-  const hasDiy = (activeDiyState[t.id] || []).length > 0;
-  return hasValues || hasStatus || hasComment || hasDiy;
+function showCopied(on = true) {
+  clearTimeout(copiedTimer);
+  btnCopy.classList.toggle('done', on);
+  btnCopy.setAttribute('aria-label', on ? 'Copied' : 'Copy');
+  if (on) copiedTimer = setTimeout(showCopied, 1500, false);
 }
 
-async function doCopy() {
+/** Whether a type has something to copy. A number that was only filled in is not enough. */
+function hasFormContent(t) {
+  return !!t && (hasWork(t) || (!!callerField(t) && callingNumber !== '' && callingNumber !== autoNumber));
+}
+
+async function doCopy(byDecline = false) {
   const t = curType();
-  if (!t || !hasFormContent(t)) {
-    morphButton(btnCopy, 'Empty!', 'AlertCircle', 'error', 1200);
-    shakeForm();
+  if (t?.contacts) {
+    contactsView.submit();
     return;
   }
-
-  const text = buildCopyText(t);
+  const text = t && hasFormContent(t) ? buildCopyText(t) : '';
   if (!text) {
-    morphButton(btnCopy, 'Empty!', 'AlertCircle', 'error', 1200);
-    shakeForm();
+    showCopied(false);
+    showBanner('Nothing to copy', null, null, 2000);
+    return;
+  }
+  if (!await writeToClipboard(text)) {
+    showCopied(false);
+    showBanner('Could not copy. Press Copy to try again.', null, null, 5000, 'danger');
     return;
   }
 
-  const ok = await writeToClipboard(text);
-  if (!ok) {
-    morphButton(btnCopy, 'Failed', 'AlertCircle', 'error', 1500);
-    return;
-  }
-
-  const c = (curValues()._comment || '').trim();
-  if (c && t) {
-    if (!Array.isArray(t.comments)) t.comments = [];
-    if (!t.comments.includes(c)) {
-      t.comments.unshift(c);
-      if (t.comments.length > 20) t.comments.pop();
-      saveTypes();
-      updateCommentInput();
-    }
-  }
-
-  morphButton(btnCopy, 'Copied', 'Check', 'success', 1200);
+  markCopied(t);
+  if (byDecline) messages.show(copiedMessage(text));
+  else countUse('copy');
+  showCopied();
 
   if (t) {
+    const st = curStatus();
+    const v = curValues();
     const allItems = [...(t.required || []), ...(t.optional || [])];
-    const pendingActions = allItems.filter(it => it.itemType === 'action' && st[it.id] !== 'passed' && v[it.id] !== 'Done');
+    const pendingActions = declinedBy(t, st) ? [] : allItems.filter(it => it.itemType === 'action' && st[it.id] !== 'passed' && v[it.id] !== 'Done');
     if (pendingActions.length > 0) {
       const act = pendingActions[0];
       const { copy: actLabel } = parseLabel(act.label);
       showToast(
-        `Action Reminder: Remember to ${actLabel.toLowerCase()} on CRM`,
+        `Not done yet: ${actLabel}`,
         'Mark Done',
         async () => {
           st[act.id] = 'passed';
@@ -2936,10 +2826,12 @@ async function doCopy() {
             const row = actionBtn.closest('.item-row.action-row');
             if (row) row.classList.add('is-done');
           }
-          syncPreview();
+          syncForm();
           const updatedText = buildCopyText(t);
-          await writeToClipboard(updatedText);
-          showToast('Updated notes copied to clipboard!', null, null, 2500, 'info');
+          if (await writeToClipboard(updatedText)) {
+            markCopied(t);
+            showCopied();
+          } else showToast('Could not copy. Press Copy to try again.', null, null, 5000, 'danger');
         },
         7000,
         'warn'
@@ -2948,7 +2840,7 @@ async function doCopy() {
     startAutoClear(t.id);
   }
 }
-if (btnCopy) btnCopy.onclick = doCopy;
+if (btnCopy) btnCopy.onclick = () => doCopy();
 
 const btnPaste = document.getElementById('btnPaste');
 let pasteCooldown = false;
@@ -2969,12 +2861,13 @@ let lastDetectedClipboardPasteable = false;
 
 function updateMiddleActionButton(forceMode?: string) {
   if (!btnPaste || !btnClear) return;
-  const wrap = btnClear.closest<HTMLElement>('.middle-action-wrap');
-  const t = curType();
-  const canClear = hasFormContent(t);
+  const hasSomething = canClear();
 
-  if (canClear) {
-    if (wrap) wrap.style.display = '';
+  const canPaste = forceMode === 'paste' || lastDetectedClipboardPasteable;
+  // It looks off but can be pressed, and then says that there is nothing to clear.
+  btnClear.classList.toggle('idle', !hasSomething);
+  // Clear keeps its place when there is nothing to clear, so the buttons beside it never change size.
+  if (hasSomething || !canPaste) {
     resetPasteBtn();
     btnPaste.style.display = 'none';
     btnPaste.classList.add('flip-hidden');
@@ -2985,25 +2878,15 @@ function updateMiddleActionButton(forceMode?: string) {
     return;
   }
 
-  const canPaste = forceMode === 'paste' || lastDetectedClipboardPasteable;
-  if (canPaste) {
-    if (wrap) wrap.style.display = '';
-    resetPasteBtn();
-    pasteCooldown = true;
-    setTimeout(() => { pasteCooldown = false; }, 350);
-    btnClear.style.display = 'none';
-    btnClear.classList.add('flip-hidden');
-    btnClear.classList.remove('flip-visible');
-    btnPaste.style.display = '';
-    btnPaste.classList.add('flip-visible');
-    btnPaste.classList.remove('flip-hidden');
-    return;
-  }
-
   resetPasteBtn();
+  pasteCooldown = true;
+  setTimeout(() => { pasteCooldown = false; }, 350);
   btnClear.style.display = 'none';
-  btnPaste.style.display = 'none';
-  if (wrap) wrap.style.display = 'none';
+  btnClear.classList.add('flip-hidden');
+  btnClear.classList.remove('flip-visible');
+  btnPaste.style.display = '';
+  btnPaste.classList.add('flip-visible');
+  btnPaste.classList.remove('flip-hidden');
 }
 
 function setMiddleActionButton(mode) {
@@ -3034,22 +2917,28 @@ async function doPasteWholeVetting(clipText = null) {
     return;
   }
 
+  countUse('paste');
   const parsed = parseVettingText(text, types, activeTypeId);
   if (parsed.typeId && parsed.typeId !== activeTypeId) {
     switchToType(parsed.typeId);
+  }
+  if (curType()?.contacts) {
+    // There are no boxes for the rest of the note here.
+    contactsView.takeCode(text);
+    return;
   }
 
   const v = curValues();
   const st = curStatus();
   Object.assign(v, parsed.values);
-  if (parsed.comment) {
-    v._comment = parsed.comment;
-  }
   Object.assign(st, parsed.status);
+  Object.keys(parsed.status).forEach(markManual);
+  if (parsed.diy) activeDiyState[activeTypeId] = parsed.diy;
+  if (parsed.outcome) activeOutcomeState[activeTypeId] = parsed.outcome;
+  if (parsed.attempt) callAttempt = parsed.attempt;
 
   renderForm();
-  updateCommentInput();
-  syncPreview();
+  syncForm();
 
   const count = Object.keys(parsed.values).length;
   morphButton(btnPaste, `Pasted (${count})`, 'Check', 'success', 1400);
@@ -3087,7 +2976,7 @@ async function checkClipboardForVetting(showPromptBanner = false) {
       if (showPromptBanner && clip !== lastCheckedClip) {
         lastCheckedClip = clip;
         showBanner(
-          'Vetting data on clipboard detected',
+          'Vetting data copied',
           'Paste All',
           () => {
             doPasteWholeVetting(clip);
@@ -3169,6 +3058,7 @@ if (btnEditType) {
 btnBackEdit.onclick = () => closeEditView();
 
 function openEditView() {
+  countUse('edit');
   editView.style.display = 'flex';
   renderEditView();
 }
@@ -3212,22 +3102,6 @@ function renderEditView() {
       <span class="meta-label">SAKA Standard Article:</span>
       <input type="text" id="editTypeArticle" value="${escapeHtml(t.article || '')}" placeholder="e.g. SSCB-0006" class="mat-input" style="font-size:11px;padding:3px 6px;flex:1;" title="Reference SAKA procedure document code">
     </div>
-
-    <div class="section-head" style="margin-top:10px;">
-      <span>Preset Comments & Remarks</span>
-      <span style="font-size:9.5px;color:var(--text-dim);">Quick Remarks Dropdown</span>
-    </div>
-    <div id="editCommentList">
-      ${(t.comments || []).map((c, i) => `
-        <div class="edit-comment-row" data-comment-idx="${i}">
-          <input type="text" class="el-comment-text" value="${escapeHtml(c)}" placeholder="Preset remark text...">
-          <button type="button" class="ibtn btn-del-comment" data-comment-idx="${i}" title="Remove comment">
-            ${renderIcon('Trash2', { size: 11 })}
-          </button>
-        </div>
-      `).join('')}
-    </div>
-    <button class="btn-action" style="width:100%;margin-top:4px;" id="btnAddComment">+ Add Preset Remark</button>
 
     <div class="section-head" style="margin-top:14px;">
       <span>Primary Items</span>
@@ -3375,11 +3249,11 @@ function createEditRowHtml(it, kind, idx, total, list) {
         <div class="drawer-field drawer-field-checkbox">
           <label class="drawer-check-label">
             <input type="checkbox" class="el-compact-chip" ${it.compactChip ? 'checked' : ''}>
-            <span>Render as compact micro-chip</span>
+            <span>Rule: show under the Decline button</span>
           </label>
         </div>
         <div class="drawer-field el-attach-row" id="attach_row_${it.id}" style="${it.compactChip ? '' : 'display:none;'}">
-          <span class="drawer-label">Attach Beneath Field:</span>
+          <span class="drawer-label">About Field:</span>
           <select class="el-attach-to">
             <option value="">-- Standalone (No parent) --</option>
             ${candidateParents.map(f => `
@@ -3404,6 +3278,13 @@ function createEditRowHtml(it, kind, idx, total, list) {
             <option value="dob" ${it.v360 === 'dob' ? 'selected' : ''}>Date of Birth (Full D.O.B)</option>
             <option value="gender" ${it.v360 === 'gender' ? 'selected' : ''}>Gender</option>
             <option value="docType" ${it.v360 === 'docType' ? 'selected' : ''}>Document Type</option>
+            <option value="fdns" ${it.v360 === 'fdns' ? 'selected' : ''}>Frequently Dialled Number (check only)</option>
+            <option value="mpesaBalance" ${it.v360 === 'mpesaBalance' ? 'selected' : ''}>M-PESA Balance (check only)</option>
+            <option value="fulizaLimit" ${it.v360 === 'fulizaLimit' ? 'selected' : ''}>Fuliza Limit (check only)</option>
+            <option value="mshwariLimit" ${it.v360 === 'mshwariLimit' ? 'selected' : ''}>M-Shwari Limit (check only)</option>
+            <option value="kcbLimit" ${it.v360 === 'kcbLimit' ? 'selected' : ''}>KCB M-PESA Limit (check only)</option>
+            <option value="lineRegDate|mpesaRegDate" ${it.v360 === 'lineRegDate|mpesaRegDate' ? 'selected' : ''}>Registration Date, line or M-PESA (check only)</option>
+            <option value="bundles" ${it.v360 === 'bundles' ? 'selected' : ''}>Has Bundles (marker only)</option>
           </select>
         </div>
         <div class="drawer-field">
@@ -3510,6 +3391,7 @@ function bindEditEvents() {
   if (nameInput) {
     nameInput.oninput = () => {
       t.name = nameInput.value || 'Untitled';
+      delete t.shortName;
       saveTypes();
       refreshTypeSelect();
     };
@@ -3581,19 +3463,6 @@ function bindEditEvents() {
       } else if (targetEl.id === 'btnAddOpt') {
         t.optional.push({ id: uid(), label: 'New Optional', len: 0, role: 'secondary' });
         renderEditView();
-      } else if (targetEl.id === 'btnAddComment' || targetEl.closest('#btnAddComment')) {
-        if (!Array.isArray(t.comments)) t.comments = [];
-        t.comments.push('New remark');
-        saveTypes();
-        renderEditView();
-      } else if (targetEl.closest('.btn-del-comment')) {
-        const delBtn = targetEl.closest('.btn-del-comment');
-        const cIdx = parseInt((delBtn instanceof HTMLElement ? delBtn.dataset.commentIdx : '') || '-1', 10);
-        if (t.comments && cIdx >= 0 && t.comments[cIdx] !== undefined) {
-          t.comments.splice(cIdx, 1);
-          saveTypes();
-          renderEditView();
-        }
       } else if (targetEl.id === 'btnAddDiy' || targetEl.closest('#btnAddDiy')) {
         if (!Array.isArray(t.diyActions)) t.diyActions = [];
         t.diyActions.push({
@@ -3783,15 +3652,6 @@ function bindEditEvents() {
   editPane.oninput = (e: Event) => {
     const target = e.target;
     if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement)) return;
-    if (target.classList.contains('el-comment-text')) {
-      const row = target.closest('.edit-comment-row');
-      const cIdx = parseInt((row instanceof HTMLElement ? row.dataset.commentIdx : '') || '-1', 10);
-      if (t.comments && cIdx >= 0 && t.comments[cIdx] !== undefined) {
-        t.comments[cIdx] = target.value;
-        saveTypes();
-      }
-      return;
-    }
     if (target.classList.contains('diy-edit-label')) {
       const dIdx = parseInt(target.dataset.diyIdx || '0', 10);
       if (t.diyActions && t.diyActions[dIdx]) {
@@ -3821,7 +3681,10 @@ function bindEditEvents() {
     const item = list.find(x => x.id === group.dataset.id);
     if (!item) return;
 
-    if (target.classList.contains('el-label')) item.label = target.value;
+    if (target.classList.contains('el-label')) {
+      if (labelMain(item.label) !== labelMain(target.value)) delete item.short;
+      item.label = target.value;
+    }
     else if (target.classList.contains('el-len')) item.len = Math.max(0, parseInt(target.value, 10) || 0);
     else if (target.classList.contains('el-group-label')) {
       const val = target.value.trim() || undefined;
@@ -3937,6 +3800,7 @@ function bindEditEvents() {
       saveTypes();
     } else if (target instanceof HTMLInputElement && target.classList.contains('el-violation-advice')) {
       item.violationAdvice = target.value.trim() || undefined;
+      delete item.noteText;
       saveTypes();
     }
   };
@@ -3988,7 +3852,7 @@ function bindEditEvents() {
 }
 
 /* ==========================================================================
-   Hamburger Menu, Quick SMS, Quick Interaction & Break Notifier
+   Hamburger Menu, Quick SMS & Quick Interaction
    ========================================================================== */
 const btnMenu = document.getElementById('btnMenu');
 const menuDropdown = document.getElementById('menuDropdown');
@@ -3997,15 +3861,12 @@ const menuItemEditType = document.getElementById('menuItemEditType');
 const menuItemQuickSms = document.getElementById('menuItemQuickSms');
 const menuItemQuickInteraction = document.getElementById('menuItemQuickInteraction');
 const menuItemSettings = document.getElementById('menuItemSettings');
-const menuItemBreakNotifier = document.getElementById('menuItemBreakNotifier');
 
 const quickSmsView = document.getElementById('quickSmsView');
 const quickInteractionView = document.getElementById('quickInteractionView');
-const breakNotifierView = document.getElementById('breakNotifierView');
 
 const btnBackQuickSms = document.getElementById('btnBackQuickSms');
 const btnBackQuickInteraction = document.getElementById('btnBackQuickInteraction');
-const btnBackBreakNotifier = document.getElementById('btnBackBreakNotifier');
 
 const settingsView = document.getElementById('settingsView');
 const btnSettings = document.getElementById('btnSettings');
@@ -4095,13 +3956,6 @@ function initMenu() {
     };
   }
 
-  if (menuItemBreakNotifier) {
-    menuItemBreakNotifier.onclick = () => {
-      closeMenu();
-      if (breakNotifierView) breakNotifierView.style.display = 'flex';
-      renderBreakNotifierView();
-    };
-  }
 
   const menuItemShortcuts = document.getElementById('menuItemShortcuts');
   if (menuItemShortcuts) {
@@ -4130,106 +3984,14 @@ function initMenu() {
     };
   }
 
-  if (btnBackBreakNotifier) {
-    btnBackBreakNotifier.onclick = () => {
-      if (breakNotifierView) breakNotifierView.style.display = 'none';
-    };
-  }
 }
 
 /* ==========================================================================
    Quick SMS & Quick Interaction Templates
    ========================================================================== */
-const CURRENT_SMS_VERSION = 2;
+const CURRENT_SMS_VERSION = 5;
 
-const DEFAULT_QUICK_SMS: QuickSmsTemplate[] = [
-  {
-    id: 'sms_paybill_rev',
-    title: 'Paybill Merchant Contact Details',
-    text: 'Jambo, kindly contact {ORGANIZATION} on {PHONE} for reversal request of transaction {TXN CODE}. Safaricom.',
-    unpinnedVars: ['TXN CODE'],
-    version: 2
-  },
-  {
-    id: 'sms_rev_456',
-    title: 'M-PESA Self-Service Reversal (456)',
-    text: 'Jambo, you can reverse a wrong M-PESA transaction by forwarding the M-PESA transaction message to 456. Safaricom.',
-    version: 2
-  },
-  {
-    id: 'sms_pin_334',
-    title: 'M-PESA Self PIN Unlock (*334#)',
-    text: 'Jambo, to unlock your M-PESA PIN, dial *334# > My Account > Unlock M-PESA PIN > Enter your ID Number. Safaricom.',
-    version: 2
-  },
-  {
-    id: 'sms_puk_100',
-    title: 'Self-Service PUK Retrieval (*100# / *456#)',
-    text: 'Jambo, to get PUK for a blocked line, dial *100# or *456# from another line > Get PUK > Enter mobile number > Enter ID number. Safaricom.',
-    version: 2
-  },
-  {
-    id: 'sms_puk_issuance',
-    title: 'PUK Number Issuance to Caller',
-    text: 'Jambo, your PUK number for {MSISDN} is {PUK}. Do not share your PIN or PUK with anyone. Safaricom.',
-    unpinnedVars: ['MSISDN', 'PUK'],
-    version: 2
-  },
-  {
-    id: 'sms_pin_manager_334',
-    title: 'M-PESA PIN Manager (*334#)',
-    text: 'Jambo, to set security questions or reset your forgotten M-PESA PIN, dial *334# > My Account > M-PESA PIN Manager and follow the prompts. Safaricom.',
-    version: 2
-  },
-  {
-    id: 'sms_till_rev_100',
-    title: 'Buy Goods / Till Reversal (*100#)',
-    text: 'Jambo, to reverse a wrong Buy Goods transaction, dial *100# > Mpesa/Reversal > Reverse Buy Goods Transaction and follow the prompts. Safaricom.',
-    version: 2
-  },
-  {
-    id: 'sms_agent_rev_2530',
-    title: 'Agent Self-Reversal (2530)',
-    text: 'Jambo, M-PESA agents can reverse wrong customer deposits and withdrawals within 1 hour by forwarding the transaction SMS to 2530. Safaricom.',
-    version: 2
-  },
-  {
-    id: 'sms_till_sim_swap_234',
-    title: 'Till Self SIM Swap (*234#)',
-    text: 'Jambo, to swap your Till notification SIM, dial *234# from the Nominated Number > M-PESA Business Till > Account Services > SIM Swap, or use the M-PESA Business App. Safaricom.',
-    version: 2
-  },
-  {
-    id: 'sms_statement_334',
-    title: 'M-PESA Statement DIY (*334# / App)',
-    text: 'Jambo, to get your M-PESA statement, dial *334# > My Account > M-PESA Statement or download it via the M-PESA App / MySafaricom App. Safaricom.',
-    version: 2
-  },
-  {
-    id: 'sms_stop_promo_456',
-    title: 'Stop Promotional SMS (*456*9# / 40044)',
-    text: 'Jambo, to stop unwanted marketing SMS or manage subscriptions, dial *456*9# > Stop Promotional Messages or send STOP to 40044. Safaricom.',
-    version: 2
-  },
-  {
-    id: 'sms_report_fraud_333',
-    title: 'Report Fraud or Scam (333)',
-    text: 'Dear Customer, to report fraud or con messages, forward the message or caller number via SMS to 333 for investigation. Safaricom.',
-    version: 2
-  },
-  {
-    id: 'sms_pooled_reactivation',
-    title: 'Pooled Line Reactivation (*100# / *456#)',
-    text: 'Jambo, to recreate your pooled line, dial *100# > SIM Card Queries > SIM Card Reactivation or *456# from another line and enter your ID and Old SIM serial. Top up within 7 days. Safaricom.',
-    version: 2
-  },
-  {
-    id: 'sms_inaudible_call',
-    title: 'Inaudible Call / Voice Break Reversal',
-    text: 'Jambo, sorry we cannot hear you on call. Dial 100, 200 or 234 for assistance or call us from a different phone. To reverse M-PESA forward the message to 456. Thank you.',
-    version: 2
-  }
-];
+const DEFAULT_QUICK_SMS: QuickSmsTemplate[] = defaultConfig.quickSmsTemplates;
 
 const _DEFAULT_QUICK_INTERACTION = [];
 
@@ -4258,30 +4020,24 @@ async function loadQuickTemplates() {
       modified = true;
     }
 
-    // Version-based migration: refresh default templates if schema version is outdated
-    if (savedSmsVer < CURRENT_SMS_VERSION) {
+    // The oldest templates are replaced. Later versions get the new wording only where the text was not reworded.
+    if (savedSmsVer < 2) {
       for (const defSms of DEFAULT_QUICK_SMS) {
         const existing = quickSmsTemplates.find(s => s.id === defSms.id);
         if (existing) {
-          existing.title = defSms.title;
-          existing.text = defSms.text;
-          existing.unpinnedVars = defSms.unpinnedVars;
-          existing.version = defSms.version;
-          modified = true;
-        } else {
-          quickSmsTemplates.push({ ...defSms });
+          Object.assign(existing, freshTemplate(defSms), { unpinnedVars: defSms.unpinnedVars });
           modified = true;
         }
       }
-      Storage.set('vpad.quick_sms_version', CURRENT_SMS_VERSION);
-    } else {
-      // Seed missing default templates
-      for (const defSms of DEFAULT_QUICK_SMS) {
-        const existing = quickSmsTemplates.find(s => s.id === defSms.id);
-        if (!existing) {
-          quickSmsTemplates.push({ ...defSms });
-          modified = true;
-        }
+    } else if (savedSmsVer < CURRENT_SMS_VERSION && updateTemplates(quickSmsTemplates, DEFAULT_QUICK_SMS)) {
+      modified = true;
+    }
+    if (savedSmsVer < CURRENT_SMS_VERSION) Storage.set('vpad.quick_sms_version', CURRENT_SMS_VERSION);
+
+    for (const defSms of DEFAULT_QUICK_SMS) {
+      if (!quickSmsTemplates.some(s => s.id === defSms.id)) {
+        quickSmsTemplates.push(freshTemplate(defSms));
+        modified = true;
       }
     }
 
@@ -4289,7 +4045,7 @@ async function loadQuickTemplates() {
       Storage.set('vpad.quick_sms', quickSmsTemplates);
     }
   } else {
-    quickSmsTemplates = JSON.parse(JSON.stringify(DEFAULT_QUICK_SMS));
+    quickSmsTemplates = structuredClone(DEFAULT_QUICK_SMS.map(freshTemplate));
     Storage.set('vpad.quick_sms', quickSmsTemplates);
     Storage.set('vpad.quick_sms_version', CURRENT_SMS_VERSION);
   }
@@ -4375,8 +4131,16 @@ function highlightVariables(text) {
 
 let quickSmsFilter: 'all' | 'diy' | 'custom' = 'all';
 
-function triggerSmsCardCopyFeedback(card: HTMLElement, textToCopy: string) {
-  writeToClipboard(textToCopy);
+/** A template copied from its own page. */
+function countTemplate(id: string, type: string) {
+  if (type !== 'sms') return countUse('interactions');
+  countUse('sms');
+  // The others are not self-service advice, and a vet of their own.
+  if (diyIds.has(id)) countDiy(id);
+}
+
+function triggerSmsCardCopyFeedback(card: HTMLElement, textToCopy: string, onCopied = () => {}) {
+  void writeToClipboard(textToCopy).then(ok => { if (ok) onCopied(); });
 
   // Remove existing pop badge if present
   card.querySelectorAll('.sms-copied-pop').forEach(el => el.remove());
@@ -4512,9 +4276,9 @@ function renderTemplateCards(container, list, type) {
         if (e.target.closest('.copy-tpl-btn') || e.target.closest('.edit-tpl-btn') || e.target.closest('.del-tpl-btn') || e.target.closest('.sms-diy-chip')) return;
       }
       if (vars.length > 0) {
-        openVarFillModal(tpl, type);
+        openVarFillModal(tpl, type, undefined, () => countTemplate(tpl.id, type));
       } else {
-        triggerSmsCardCopyFeedback(card, tpl.text || '');
+        triggerSmsCardCopyFeedback(card, tpl.text || '', () => countTemplate(tpl.id, type));
       }
     };
 
@@ -4524,9 +4288,9 @@ function renderTemplateCards(container, list, type) {
       btnCopy.onclick = (e) => {
         e.stopPropagation();
         if (vars.length > 0) {
-          openVarFillModal(tpl, type);
+          openVarFillModal(tpl, type, undefined, () => countTemplate(tpl.id, type));
         } else {
-          triggerSmsCardCopyFeedback(card, tpl.text || '');
+          triggerSmsCardCopyFeedback(card, tpl.text || '', () => countTemplate(tpl.id, type));
         }
       };
     }
@@ -4863,14 +4627,14 @@ function highlightVarQuery(label, query) {
   return escaped;
 }
 
-function openVarFillModal(tpl, _type, prefillValues?: Record<string, string>) {
+function openVarFillModal(tpl, _type, prefillValues?: Record<string, string>, onCopied = () => {}) {
   const vars = parseTemplateVariables(tpl.text);
   if (vars.length === 0) {
     const card = document.querySelector<HTMLElement>(`.template-card[data-template-id="${tpl.id}"]`);
     if (card) {
-      triggerSmsCardCopyFeedback(card, tpl.text);
+      triggerSmsCardCopyFeedback(card, tpl.text, onCopied);
     } else {
-      writeToClipboard(tpl.text);
+      void writeToClipboard(tpl.text).then(ok => { if (ok) onCopied(); });
     }
     return;
   }
@@ -5240,7 +5004,6 @@ function openVarFillModal(tpl, _type, prefillValues?: Record<string, string>) {
               btnChurn.remove();
               closeFly();
 
-              showBanner(`Unpinned '${v}' and cleaned history`, null, null, 2500, 'info');
             };
           }
         });
@@ -5369,7 +5132,7 @@ function openVarFillModal(tpl, _type, prefillValues?: Record<string, string>) {
       isCopyingResolved = true;
 
       const resolved = resolveTemplateText(tpl.text, currentValues);
-      await writeToClipboard(resolved);
+      if (await writeToClipboard(resolved)) onCopied();
 
       // Auto-save all pinned fields to history (no checkbox needed)
       const saveRes = saveVarRecord(varHistory, currentValues, varPreferences, 100, tpl?.unpinnedVars);
@@ -5385,7 +5148,6 @@ function openVarFillModal(tpl, _type, prefillValues?: Record<string, string>) {
           () => {
             varPreferences.remember[mutedVar] = true;
             persistVarHistory();
-            showBanner(`'${mutedVar}' will be remembered`, null, null, 2000, 'success');
           },
           4500,
           'info'
@@ -5610,383 +5372,6 @@ if (btnNewInteractionTemplate) {
 }
 
 /* ==========================================================================
-   Break Notifier & Live Header Ticker
-   ========================================================================== */
-const breakTicker = document.getElementById('breakTicker');
-const breakTickerIcon = document.getElementById('breakTickerIcon');
-const breakTickerText = document.getElementById('breakTickerText');
-
-const break1StartInput = document.getElementById('break1Start');
-const lunchStartInput = document.getElementById('lunchStart');
-const break2StartInput = document.getElementById('break2Start');
-const shiftEndInput = document.getElementById('shiftEnd');
-
-const break1Calc = document.getElementById('break1Calc');
-const lunchCalc = document.getElementById('lunchCalc');
-const break2Calc = document.getElementById('break2Calc');
-const shiftEndCalc = document.getElementById('shiftEndCalc');
-
-const preBreakBadge = document.getElementById('preBreakBadge');
-const preBreakChips = document.getElementById('preBreakChips');
-const chkShowPageOverlay = document.getElementById('chkShowPageOverlay');
-
-const chkNotifyDesktop = document.getElementById('chkNotifyDesktop');
-const chkNotifyToast = document.getElementById('chkNotifyToast');
-
-const breakEventTitle = document.getElementById('breakEventTitle');
-const breakEventTag = document.getElementById('breakEventTag');
-const breakCountdownBig = document.getElementById('breakCountdownBig');
-const breakProgressBar = document.getElementById('breakProgressBar');
-const breakStatusSub = document.getElementById('breakStatusSub');
-
-let breakSchedule = Object.assign({}, DEFAULT_BREAK_SCHEDULE);
-let lastNotifiedEventKey = null;
-
-function updateScheduleCalcDisplays() {
-  const now = new Date();
-  const b1Start = parseTimeToDate(breakSchedule.break1, now);
-  const b1End = b1Start ? new Date(b1Start.getTime() + 10 * 60 * 1000) : null;
-  if (break1Calc) break1Calc.textContent = formatTimeRange(b1Start, b1End, '10m');
-
-  const lStart = parseTimeToDate(breakSchedule.lunch, now);
-  const lEnd = lStart ? new Date(lStart.getTime() + 40 * 60 * 1000) : null;
-  if (lunchCalc) lunchCalc.textContent = formatTimeRange(lStart, lEnd, '40m');
-
-  const b2Start = parseTimeToDate(breakSchedule.break2, now);
-  const b2End = b2Start ? new Date(b2Start.getTime() + 10 * 60 * 1000) : null;
-  if (break2Calc) break2Calc.textContent = formatTimeRange(b2Start, b2End, '10m');
-
-  const sEnd = parseTimeToDate(breakSchedule.shiftEnd, now);
-  if (shiftEndCalc) shiftEndCalc.textContent = formatShiftEndTime(sEnd);
-}
-
-function updatePreBreakUi() {
-  const mins = breakSchedule.preBreakMinutes ?? 2;
-  if (preBreakBadge) {
-    preBreakBadge.textContent = mins === 0 ? 'Off' : `${mins}m before`;
-  }
-  if (preBreakChips) {
-    preBreakChips.querySelectorAll('.pre-chip').forEach(btn => {
-      const bMin = parseInt(btn.getAttribute('data-min') || '0', 10);
-      btn.classList.toggle('active', bMin === mins);
-    });
-  }
-}
-
-async function initBreakNotifier() {
-  const saved = await Storage.get('vpad.break_schedule', null);
-  if (saved && typeof saved === 'object') {
-    breakSchedule = Object.assign({}, DEFAULT_BREAK_SCHEDULE, saved);
-  }
-
-  if (break1StartInput) break1StartInput.value = breakSchedule.break1 || '';
-  if (lunchStartInput) lunchStartInput.value = breakSchedule.lunch || '';
-  if (break2StartInput) break2StartInput.value = breakSchedule.break2 || '';
-  if (shiftEndInput) shiftEndInput.value = breakSchedule.shiftEnd || '';
-  if (chkShowPageOverlay) chkShowPageOverlay.checked = (breakSchedule.showPageOverlay !== false);
-  if (chkNotifyDesktop) chkNotifyDesktop.checked = Boolean(breakSchedule.notifyDesktop);
-  if (chkNotifyToast) chkNotifyToast.checked = (breakSchedule.notifyToast !== false);
-
-  updatePreBreakUi();
-  updateScheduleCalcDisplays();
-  bindBreakScheduleEvents();
-  updateBreakNotifier();
-  setInterval(updateBreakNotifier, 1000);
-}
-
-const notifBlockedBadge = document.getElementById('notifBlockedBadge');
-
-function updateNotifPermissionUi() {
-  const isBlocked = typeof Notification !== 'undefined' && Notification.permission === 'denied';
-  if (notifBlockedBadge) {
-    notifBlockedBadge.style.display = isBlocked ? 'block' : 'none';
-  }
-}
-
-function bindBreakScheduleEvents() {
-  const save = () => {
-    breakSchedule.break1 = break1StartInput?.value || '';
-    breakSchedule.lunch = lunchStartInput?.value || '';
-    breakSchedule.break2 = break2StartInput?.value || '';
-    breakSchedule.shiftEnd = shiftEndInput?.value || '';
-    breakSchedule.showPageOverlay = Boolean(chkShowPageOverlay?.checked);
-    breakSchedule.notifyDesktop = Boolean(chkNotifyDesktop?.checked);
-    breakSchedule.notifyToast = Boolean(chkNotifyToast?.checked);
-    Storage.set('vpad.break_schedule', breakSchedule);
-    updateScheduleCalcDisplays();
-    updateBreakNotifier();
-  };
-
-  [break1StartInput, lunchStartInput, break2StartInput, shiftEndInput].forEach(inp => {
-    if (inp) {
-      inp.addEventListener('input', save);
-      inp.addEventListener('change', save);
-    }
-  });
-
-  if (chkShowPageOverlay) {
-    chkShowPageOverlay.addEventListener('change', save);
-  }
-
-  if (preBreakChips) {
-    preBreakChips.querySelectorAll('.pre-chip').forEach(btn => {
-      btn.onclick = () => {
-        const bMin = parseInt(btn.getAttribute('data-min') || '0', 10);
-        breakSchedule.preBreakMinutes = bMin;
-        updatePreBreakUi();
-        save();
-      };
-    });
-  }
-
-  if (chkNotifyDesktop) {
-    chkNotifyDesktop.addEventListener('change', async () => {
-      if (chkNotifyDesktop.checked) {
-        if (typeof Notification === 'undefined') {
-          showBanner('Desktop notifications are not supported in this browser.', 'Dismiss', null, 5000, 'warn');
-          chkNotifyDesktop.checked = false;
-          updateNotifPermissionUi();
-          save();
-          return;
-        }
-        if (Notification.permission === 'denied') {
-          chkNotifyDesktop.checked = false;
-          updateNotifPermissionUi();
-          save();
-          showBanner('Desktop notifications are blocked by your browser settings. Please unblock them in Chrome settings.', 'Dismiss', null, 7000, 'warn');
-          return;
-        }
-        if (Notification.permission === 'default') {
-          try {
-            const perm = await Notification.requestPermission();
-            if (perm !== 'granted') {
-              chkNotifyDesktop.checked = false;
-              updateNotifPermissionUi();
-              save();
-              if (perm === 'denied') {
-                showBanner('Desktop notifications were blocked. Please enable them in Chrome settings.', 'Dismiss', null, 7000, 'warn');
-              }
-              return;
-            }
-          } catch (err) {
-            logger.captureError('notifications', err, { action: 'requestDesktopNotificationPermission' });
-            chkNotifyDesktop.checked = false;
-            updateNotifPermissionUi();
-            save();
-            showBanner('Failed to request desktop notification permission.', 'Dismiss', null, 5000, 'warn');
-            return;
-          }
-        }
-      }
-      updateNotifPermissionUi();
-      save();
-    });
-  }
-
-  if (chkNotifyToast) {
-    chkNotifyToast.addEventListener('change', save);
-  }
-
-  if (breakTicker) {
-    breakTicker.onclick = () => {
-      if (breakNotifierView) breakNotifierView.style.display = 'flex';
-      renderBreakNotifierView();
-    };
-  }
-
-  const ambientBreakBar = document.getElementById('ambientBreakBar');
-  if (ambientBreakBar) {
-    ambientBreakBar.onclick = () => {
-      if (breakNotifierView) breakNotifierView.style.display = 'flex';
-      renderBreakNotifierView();
-    };
-  }
-
-  const btnPreviewOverlay = document.getElementById('btnPreviewOverlay');
-  if (btnPreviewOverlay) {
-    btnPreviewOverlay.onclick = () => {
-      chrome.tabs.query({ active: true }, (tabs) => {
-        const webTab = tabs.find(t => t.id && t.url && (t.url.startsWith('http://') || t.url.startsWith('https://')));
-        if (!webTab || !webTab.id) {
-          showBanner('Open any web page (e.g. google.com or CRM) to see the break overlay.', 'Dismiss', null, 6000, 'warn');
-          return;
-        }
-        chrome.tabs.sendMessage(webTab.id, {
-          type: 'VPAD_BREAK_STATE',
-          isPreview: true,
-          eventName: '☕ Tea break (Preview)',
-          diffSec: 300,
-          showPageOverlay: true
-        }).then(() => {
-          showBanner('Break overlay launched on your active web tab!', 'OK', null, 3000, 'info');
-        }).catch(() => {
-          showBanner('Please refresh your web page once so the break overlay script can load.', 'Dismiss', null, 6000, 'warn');
-        });
-      });
-    };
-  }
-}
-
-function renderBreakNotifierView() {
-  if (break1StartInput) break1StartInput.value = breakSchedule.break1 || '';
-  if (lunchStartInput) lunchStartInput.value = breakSchedule.lunch || '';
-  if (break2StartInput) break2StartInput.value = breakSchedule.break2 || '';
-  if (shiftEndInput) shiftEndInput.value = breakSchedule.shiftEnd || '';
-  if (chkShowPageOverlay) chkShowPageOverlay.checked = (breakSchedule.showPageOverlay !== false);
-  if (chkNotifyDesktop) chkNotifyDesktop.checked = Boolean(breakSchedule.notifyDesktop);
-  if (chkNotifyToast) chkNotifyToast.checked = (breakSchedule.notifyToast !== false);
-  updatePreBreakUi();
-  updateScheduleCalcDisplays();
-  updateNotifPermissionUi();
-  updateBreakNotifier();
-}
-
-function triggerBreakNotification(key, title, body) {
-  if (lastNotifiedEventKey === key) return;
-  lastNotifiedEventKey = key;
-
-  if (breakSchedule.notifyToast) {
-    showBanner(`${title}: ${body}`, 'Dismiss', null, 8000, 'warning');
-  }
-
-  if (breakSchedule.notifyDesktop && typeof Notification !== 'undefined') {
-    if (Notification.permission === 'granted') {
-      try {
-        new Notification(title, { body: body, icon: 'icons/icon48.png' });
-      } catch (err) {
-        logger.captureError('notifications', err, { action: 'showDesktopNotification' });
-        if (!breakSchedule.notifyToast) {
-          showBanner(`${title}: ${body}`, 'Dismiss', null, 8000, 'warning');
-        }
-      }
-    }
-  }
-}
-
-function updateBreakNotifier() {
-  const now = new Date();
-  const state = calculateBreakState(breakSchedule, now);
-  updateScheduleCalcDisplays();
-
-  const ambientBreakBar = document.getElementById('ambientBreakBar');
-  const ambientBreakIcon = document.getElementById('ambientBreakIcon');
-  const ambientBreakText = document.getElementById('ambientBreakText');
-
-  if (!state.isConfigured) {
-    if (breakTicker) {
-      breakTicker.style.display = 'inline-flex';
-      breakTicker.classList.remove('active-break');
-      breakTicker.classList.add('unconfigured');
-    }
-    if (breakTickerIcon) breakTickerIcon.innerHTML = renderBreakIcon('coffee', 13);
-    if (breakTickerText) breakTickerText.textContent = state.tickerText;
-    if (breakCountdownBig) breakCountdownBig.textContent = state.bigCountdown;
-    if (breakEventTitle) breakEventTitle.textContent = state.eventName;
-    if (breakEventTag) breakEventTag.textContent = state.eventTag;
-    if (breakStatusSub) breakStatusSub.textContent = state.statusSub;
-    if (breakProgressBar) breakProgressBar.style.width = '0%';
-    if (ambientBreakBar) {
-      ambientBreakBar.style.display = 'flex';
-      ambientBreakBar.classList.add('unconfigured');
-      if (ambientBreakIcon) ambientBreakIcon.innerHTML = renderIcon('Clock', { size: 12 });
-      if (ambientBreakText) ambientBreakText.textContent = 'Set Break Notifier';
-    }
-    return;
-  }
-
-  if (breakTicker) {
-    breakTicker.style.display = 'inline-flex';
-    breakTicker.classList.toggle('active-break', state.isActive);
-    breakTicker.classList.remove('unconfigured');
-  }
-  if (breakTickerIcon) breakTickerIcon.innerHTML = renderBreakIcon(state.icon, 13);
-  if (breakTickerText) breakTickerText.textContent = state.tickerText;
-  if (breakCountdownBig) breakCountdownBig.textContent = state.bigCountdown;
-  if (breakEventTitle) breakEventTitle.textContent = state.eventName;
-  if (breakEventTag) breakEventTag.textContent = state.eventTag;
-  if (breakStatusSub) breakStatusSub.textContent = state.statusSub;
-
-  if (ambientBreakBar) {
-    ambientBreakBar.style.display = 'flex';
-    ambientBreakBar.classList.remove('unconfigured');
-    if (ambientBreakIcon) ambientBreakIcon.innerHTML = renderBreakIcon(state.icon, 13);
-    if (ambientBreakText) ambientBreakText.textContent = formatActiveBreakDisplay(state);
-  }
-
-  if (state.isActive && state.targetTime) {
-    const totalDurationSec = state.currentPhase === 'in_lunch' ? 40 * 60 : 10 * 60;
-    const progress = Math.max(0, Math.min(100, Math.round(((totalDurationSec - state.diffSec) / totalDurationSec) * 100)));
-    if (breakProgressBar) breakProgressBar.style.width = `${progress}%`;
-  } else if (state.targetTime && breakSchedule.shiftEnd && breakSchedule.break1) {
-    const b1Start = parseTimeToDate(breakSchedule.break1, now);
-    const sEnd = parseTimeToDate(breakSchedule.shiftEnd, now);
-    if (b1Start && sEnd) {
-      const totalDayMs = sEnd.getTime() - b1Start.getTime();
-      const elapsedDayMs = now.getTime() - b1Start.getTime();
-      const pct = Math.max(0, Math.min(100, Math.round((elapsedDayMs / totalDayMs) * 100)));
-      if (breakProgressBar) breakProgressBar.style.width = `${pct}%`;
-    }
-  } else {
-    if (breakProgressBar) breakProgressBar.style.width = '0%';
-  }
-
-  if (state.isPreBreak && state.notifKey) {
-    if (state.notifKey.includes('before_b1')) {
-      triggerBreakNotification(state.notifKey, 'Upcoming Break', `Break 1 starts in ${state.preBreakMinutes}m ⏳`);
-    } else if (state.notifKey.includes('before_lunch')) {
-      triggerBreakNotification(state.notifKey, 'Upcoming Lunch', `Lunch starts in ${state.preBreakMinutes}m 🍱`);
-    } else if (state.notifKey.includes('before_b2')) {
-      triggerBreakNotification(state.notifKey, 'Upcoming Break', `Break 2 starts in ${state.preBreakMinutes}m ⏳`);
-    }
-  }
-
-  if (state.notifKey && state.targetTime) {
-    if (state.notifKey === 'b1_start' && state.diffSec >= 590) {
-      triggerBreakNotification('b1_start', 'Break 1 Started', 'Time for Break 1 (10 min break) ☕');
-    } else if (state.notifKey === 'lunch_start' && state.diffSec >= 2390) {
-      triggerBreakNotification('lunch_start', 'Lunch Started', 'Time for Lunch (40 min lunch) 🍱');
-    } else if (state.notifKey === 'b2_start' && state.diffSec >= 590) {
-      triggerBreakNotification('b2_start', 'Break 2 Started', 'Time for Break 2 (10 min break) ☕');
-    }
-  }
-
-  // Persist current state and broadcast to active tabs for live break overlay
-  try {
-    Storage.set('vpad.lastBreakState', {
-      isConfigured: state.isConfigured,
-      currentPhase: state.currentPhase,
-      isActive: state.isActive,
-      isPreBreak: state.isPreBreak,
-      preBreakMinutes: state.preBreakMinutes,
-      eventName: state.eventName,
-      eventTag: state.eventTag,
-      icon: state.icon,
-      tickerText: state.tickerText,
-      bigCountdown: state.bigCountdown,
-      statusSub: state.statusSub,
-      diffSec: state.diffSec,
-      showPageOverlay: breakSchedule.showPageOverlay !== false
-    });
-
-    if (typeof chrome !== 'undefined' && chrome.tabs && typeof chrome.tabs.query === 'function') {
-      chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-        if (tabs && tabs[0]?.id) {
-          chrome.tabs.sendMessage(tabs[0].id, {
-            type: 'VPAD_BREAK_STATE',
-            ...state,
-            showPageOverlay: breakSchedule.showPageOverlay !== false
-          }).catch(() => {
-            // tab may not have content script loaded or is restricted
-          });
-        }
-      });
-    }
-  } catch (err) {
-    logger.captureError('break-timer', err, { action: 'broadcastBreakState' });
-  }
-}
-
-/* ==========================================================================
    Settings Screen Handlers
    ========================================================================== */
 function renderSettingsView() {
@@ -6012,58 +5397,10 @@ function renderSettingsView() {
   const chkClearCallpadOnClear = document.getElementById('chkClearCallpadOnClear');
   if (chkClearCallpadOnClear) {
     chkClearCallpadOnClear.checked = Boolean(clearCallpadOnClear);
-    chkClearCallpadOnClear.onchange = async () => {
-      if (chkClearCallpadOnClear.checked) {
-        const confirmed = await AppDialog.confirm({
-          title: 'Clear Floating Call Items?',
-          message: 'Warning: Floating call items cannot be restored by the Undo action. Are you sure you want to clear floating call items whenever vetting details are cleared?',
-          confirmText: 'Enable',
-          cancelText: 'Cancel',
-          danger: true
-        });
-        if (confirmed) {
-          clearCallpadOnClear = true;
-          await Storage.set('vpad.clear_callpad_on_clear', true);
-        } else {
-          chkClearCallpadOnClear.checked = false;
-          clearCallpadOnClear = false;
-          await Storage.set('vpad.clear_callpad_on_clear', false);
-        }
-      } else {
-        clearCallpadOnClear = false;
-        await Storage.set('vpad.clear_callpad_on_clear', false);
-      }
+    chkClearCallpadOnClear.onchange = () => {
+      clearCallpadOnClear = chkClearCallpadOnClear.checked;
+      void Storage.set('vpad.clear_callpad_on_clear', clearCallpadOnClear);
     };
-  }
-
-  const chkNotesMultiline = document.querySelector<HTMLInputElement>('#chkNotesMultiline');
-  const notesMaxLinesSettingRow = document.getElementById('notesMaxLinesSettingRow');
-  const notesMaxLinesChips = document.getElementById('notesMaxLinesChips');
-
-  if (chkNotesMultiline) {
-    chkNotesMultiline.checked = notesMultilineEnabled;
-    if (notesMaxLinesSettingRow) {
-      notesMaxLinesSettingRow.style.display = notesMultilineEnabled ? 'block' : 'none';
-    }
-    chkNotesMultiline.onchange = () => {
-      notesMultilineEnabled = chkNotesMultiline.checked;
-      Storage.set('vpad.notes_multiline', notesMultilineEnabled);
-      applyNotesMultilineState(notesMultilineEnabled, notesMaxLinesValue);
-      renderSettingsView();
-    };
-  }
-
-  if (notesMaxLinesChips) {
-    notesMaxLinesChips.querySelectorAll<HTMLElement>('.chip').forEach(c => {
-      const lines = parseInt(c.dataset.lines || '4', 10);
-      c.classList.toggle('active', lines === notesMaxLinesValue);
-      c.onclick = () => {
-        notesMaxLinesValue = lines;
-        Storage.set('vpad.notes_max_lines', lines);
-        applyNotesMultilineState(notesMultilineEnabled, notesMaxLinesValue);
-        renderSettingsView();
-      };
-    });
   }
 
   // Export Configuration & Data
@@ -6072,12 +5409,14 @@ function renderSettingsView() {
     btnExportData.onclick = async () => {
       try {
         const payload = buildExportPayload({
+          configVersion: CURRENT_CONFIG_VERSION,
           types,
           settings,
           savedComments,
           activeTypeId,
           quickSmsTemplates,
-          quickInteractionTemplates
+          quickInteractionTemplates,
+          contacts: await Storage.get(CONTACTS_KEY, {})
         });
         const result = await exportConfiguration(payload);
         if (result.success) {
@@ -6133,7 +5472,9 @@ function renderSettingsView() {
           }
 
           const data = validation.payload;
-          types = data.types;
+          let keptNumbers = 0;
+          // Files from before this was recorded hold version 3 types or older.
+          types = upToDate(data.types, data.configVersion ?? 3).types;
           if (data.settings && typeof data.settings === 'object') {
             settings = Object.assign(settings, data.settings);
           }
@@ -6148,6 +5489,7 @@ function renderSettingsView() {
 
           if (Array.isArray(data.quickSmsTemplates) && data.quickSmsTemplates.length > 0) {
             quickSmsTemplates = data.quickSmsTemplates;
+            updateTemplates(quickSmsTemplates, DEFAULT_QUICK_SMS);
             saveQuickSmsTemplates();
             renderQuickSmsList();
           }
@@ -6157,20 +5499,29 @@ function renderSettingsView() {
             renderQuickInteractionList();
           }
 
+          if (data.contacts) {
+            const saved = await Storage.get(CONTACTS_KEY, {});
+            for (const [typeId, incoming] of Object.entries(data.contacts)) {
+              const book = readBook(saved[typeId]);
+              keptNumbers += mergeBook(book, readBook(incoming)).length;
+              saved[typeId] = book;
+            }
+            await Storage.set(CONTACTS_KEY, saved);
+          }
+
           formValues = {};
+          callingNumber = autoNumber = '';
           itemStatus = {};
 
           saveTypes();
           saveSettings();
-          saveComments();
 
           applyTheme(settings.theme || 'auto');
           refreshTypeSelect();
           renderForm();
-          updateCommentInput();
           renderSettingsView();
 
-          showBanner('Configuration imported successfully', null, null, 3000, 'info');
+          showBanner(keptNumbers ? `Imported. ${keptNumbers} contacts kept your own number` : 'Configuration imported successfully', null, null, keptNumbers ? 6000 : 3000, 'info');
         } catch (err) {
           logger.captureError('import', err, { action: 'importConfiguration' });
           showBanner('Import failed: ' + (err.message || 'Invalid JSON file'), null, null, 3500, 'danger');
@@ -6202,7 +5553,6 @@ function renderSettingsView() {
           settings,
           activeTypeId,
           storageDump,
-          breakSchedule: typeof breakSchedule !== 'undefined' ? breakSchedule : null,
           currentValues: curValues(),
           errors: logger.getErrors(),
           logs: logger.getLogs()
@@ -6240,12 +5590,12 @@ function renderSettingsView() {
       types = defaultVettingTypes();
       activeTypeId = types[0].id;
       formValues = {};
+      callingNumber = autoNumber = '';
       itemStatus = {};
       saveTypes();
       settingsView.style.display = 'none';
       refreshTypeSelect();
       renderForm();
-      updateCommentInput();
     }
   };
 }
@@ -6270,13 +5620,14 @@ function toggleFieldStatus(targetStatus = 'failed') {
     if (curStatus()[id] === 'failed' && btn) {
       btn.click();
     } else {
+      markManual(id);
       curStatus()[id] = curStatus()[id] === 'passed' ? null : 'passed';
       const box = row.querySelector('.material-field');
       const track = row.querySelector('.mat-underline-track');
       if (box) box.classList.remove('status-failed');
       if (track) track.classList.remove('status-failed');
       if (btn) btn.classList.remove('active');
-      syncPreview();
+      syncForm();
     }
   }
 }
@@ -6296,16 +5647,12 @@ function returnToVettingAndSearch() {
   if (callPadPopover && callPadPopover.style.display !== 'none') {
     closeCallPad();
   }
-  if (breakNotifierView && breakNotifierView.style.display !== 'none') {
-    breakNotifierView.style.display = 'none';
-  }
   if (quickSmsView && quickSmsView.style.display !== 'none') {
     quickSmsView.style.display = 'none';
     clearQuickSmsSearch();
   }
-  if (notesView && notesView.style.display !== 'none') {
-    notesView.style.display = 'none';
-  }
+  closeNotesView();
+  closeStats();
   if (settingsView && settingsView.style.display !== 'none') {
     settingsView.style.display = 'none';
   }
@@ -6344,22 +5691,10 @@ function showShortcutsDialog() {
 
     switch (action) {
       case 'toggleNotes':
-        if (notesView && notesView.style.display !== 'none') {
-          notesView.style.display = 'none';
-        } else {
-          openNotesView();
-        }
+        toggleNotesView();
         break;
       case 'toggleCallpad':
         toggleCallPad();
-        break;
-      case 'toggleBreaks':
-        if (breakNotifierView && breakNotifierView.style.display !== 'none') {
-          breakNotifierView.style.display = 'none';
-        } else if (breakNotifierView) {
-          breakNotifierView.style.display = 'flex';
-          renderBreakNotifierView();
-        }
         break;
       case 'toggleQuickSms':
         if (quickSmsView && quickSmsView.style.display !== 'none') {
@@ -6381,9 +5716,6 @@ function showShortcutsDialog() {
           settingsView.style.display = 'flex';
           renderSettingsView();
         }
-        break;
-      case 'togglePreview':
-        if (btnTogglePreview) btnTogglePreview.click();
         break;
       case 'copyVetting':
         doCopy();
@@ -6415,24 +5747,20 @@ function showShortcutsDialog() {
   });
 }
 
-initShortcuts({
+/** Whether Esc has something else to close first. Read before any other listener closes it. */
+let escHasPanel = false;
+window.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  escHasPanel = declineState !== 'closed' || menuDropdown?.style.display !== 'none' || !!document.getElementById('activeSakaPopover')
+    || !!document.querySelector('.c-select.open, .modal-card:not([style*="none"]), .contacts-mode.dock-open');
+}, true);
+
+const shortcutHandlers = {
   toggleNotes: () => {
-    if (notesView && notesView.style.display !== 'none') {
-      notesView.style.display = 'none';
-    } else {
-      openNotesView();
-    }
+    toggleNotesView();
   },
   toggleCallpad: () => {
     toggleCallPad();
-  },
-  toggleBreaks: () => {
-    if (breakNotifierView && breakNotifierView.style.display !== 'none') {
-      breakNotifierView.style.display = 'none';
-    } else if (breakNotifierView) {
-      breakNotifierView.style.display = 'flex';
-      renderBreakNotifierView();
-    }
   },
   toggleQuickSms: () => {
     if (quickSmsView && quickSmsView.style.display !== 'none') {
@@ -6466,9 +5794,6 @@ initShortcuts({
       renderSettingsView();
     }
   },
-  togglePreview: () => {
-    if (btnTogglePreview) btnTogglePreview.click();
-  },
   passField: () => {
     toggleFieldStatus('passed');
   },
@@ -6479,10 +5804,6 @@ initShortcuts({
     if (AppDialog && AppDialog.closeActive && AppDialog.closeActive()) return;
     if (callPadPopover && callPadPopover.style.display !== 'none') {
       closeCallPad();
-      return;
-    }
-    if (breakNotifierView && breakNotifierView.style.display !== 'none') {
-      breakNotifierView.style.display = 'none';
       return;
     }
     if (quickSmsView && quickSmsView.style.display !== 'none') {
@@ -6496,7 +5817,12 @@ initShortcuts({
       return;
     }
     if (notesView && notesView.style.display !== 'none') {
-      notesView.style.display = 'none';
+      if (notesBox?.isOpen) notesBox.close();
+      else closeNotesView();
+      return;
+    }
+    if (!statsView.hidden) {
+      closeStats();
       return;
     }
     if (settingsView && settingsView.style.display !== 'none') {
@@ -6510,6 +5836,8 @@ initShortcuts({
     if (typeof closeVarFillModal === 'function') closeVarFillModal();
     if (typeof closeTemplateEditModal === 'function') closeTemplateEditModal();
     closeInfoPopover();
+    if (curType()?.contacts) contactsView.close();
+    if (!escHasPanel) messages.close();
   },
   copyVetting: () => {
     doCopy();
@@ -6523,23 +5851,29 @@ initShortcuts({
     }
   },
   openTypeSearch: () => {
-    returnToVettingAndSearch();
+    if (notesView.style.display !== 'none') notesBox?.focus();
+    else returnToVettingAndSearch();
   },
   showShortcuts: () => {
     showShortcutsDialog();
   }
-});
+};
+// Esc and Ctrl+F are not counted: everyone presses those for other reasons.
+initShortcuts(Object.fromEntries(Object.entries(shortcutHandlers).map(([name, run]) => [name, ['handleEscape', 'findOrSearch'].includes(name) ? run : () => {
+  countUse('keys');
+  return run();
+}])));
 
-// Clamp minimum window width to 200px on window resize
+// Clamp the window to its minimum width on resize
 let resizeClampTimer = null;
 window.addEventListener('resize', () => {
   if (typeof chrome !== 'undefined' && chrome.windows && chrome.windows.getCurrent) {
-    if (window.outerWidth < 200) {
+    if (window.outerWidth < MIN_WINDOW_WIDTH) {
       if (resizeClampTimer) clearTimeout(resizeClampTimer);
       resizeClampTimer = setTimeout(() => {
         chrome.windows.getCurrent((w) => {
-          if (w && typeof w.width === 'number' && w.width < 200) {
-            chrome.windows.update(w.id, { width: 200 });
+          if (w && typeof w.width === 'number' && w.width < MIN_WINDOW_WIDTH) {
+            chrome.windows.update(w.id, { width: MIN_WINDOW_WIDTH });
           }
         });
       }, 50);
@@ -6554,277 +5888,161 @@ document.addEventListener('pointerdown', (e) => {
       closeInfoPopover();
     }
   }
-  const precheckPop = document.getElementById('activePrecheckPopover');
-  if (precheckPop && e.target instanceof Node && !precheckPop.contains(e.target)) {
-    if (!(e.target instanceof Element && e.target.closest('[data-precheck-trigger]'))) {
-      closePrecheckPopover();
-    }
-  }
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     closeInfoPopover();
-    closePrecheckPopover();
+    closeDecline(true);
   }
 });
 
 /* ==========================================================================
    Full-Canvas Notepad
    ========================================================================== */
-const btnNotes = document.getElementById('btnNotes');
-const btnBackNotes = document.getElementById('btnBackNotes');
-const btnNewNote = document.getElementById('btnNewNote');
 const btnCopyNote = document.getElementById('btnCopyNote');
-const btnDeleteNote = document.getElementById('btnDeleteNote');
-const noteSelectMount = document.getElementById('noteSelectMount');
-const noteTitleInput = document.getElementById('noteTitleInput');
-const noteQuillMount = document.getElementById('noteQuillMount');
-const noteSaveStatus = document.getElementById('noteSaveStatus');
-const noteWordCharCount = document.getElementById('noteWordCharCount');
+const noteEdited = document.getElementById('noteEdited');
+let richNotepad: RichNotepad | null = null;
+let notesBox: NotesBox | null = null;
+let noteCopiedTimer: ReturnType<typeof setTimeout> | undefined;
 
-let richNotepad = null;
-
-function initRichNotepadInstance() {
-  if (noteQuillMount && !richNotepad) {
-    const cur = getActiveNote();
-    richNotepad = new RichNotepad({
-      mountElement: noteQuillMount,
-      initialContent: cur ? (cur.html || cur.text || '') : '',
-      onChange: ({ html, text, chars, words }) => {
-        const active = getActiveNote();
-        if (active) {
-          active.html = html;
-          active.text = text;
-          active.updatedAt = Date.now();
-        }
-        if (noteWordCharCount) {
-          noteWordCharCount.textContent = `${words} words · ${chars} chars`;
-        }
-        scheduleSaveNotes();
-      }
-    });
-  }
-}
+const activeNote = (): NoteItem => notes.find(n => n.id === activeNoteId) ?? notes[0];
 
 async function loadNotes() {
-  const raw = await Storage.get('vpad.notes', []);
-  if (Array.isArray(raw) && raw.length > 0) {
-    notes = raw.map(n => ({
-      id: n.id || uid(),
-      title: n.title || (n.text ? n.text.split('\n')[0].slice(0, 32) : 'Untitled Note'),
-      text: n.text || '',
-      html: n.html || '',
-      updatedAt: n.updatedAt || n.createdAt || Date.now()
-    }));
-  } else {
-    notes = [
-      {
-        id: uid(),
-        title: 'General Notes',
-        text: '',
-        html: '',
-        updatedAt: Date.now()
-      }
-    ];
-  }
+  notes = readNotes(await Storage.get('vpad.notes', []), uid);
   activeNoteId = await Storage.get('vpad.active_note', notes[0].id);
-  if (!notes.some(n => n.id === activeNoteId)) {
-    activeNoteId = notes[0].id;
-  }
+  activeNoteId = activeNote().id;
 }
 
-async function saveNotesImmediate() {
-  await Storage.set('vpad.notes', notes);
-  await Storage.set('vpad.active_note', activeNoteId);
-  if (noteSaveStatus) {
-    noteSaveStatus.textContent = 'Saved';
-    noteSaveStatus.className = 'saved';
-  }
+async function saveNotes() {
+  clearTimeout(saveNotesTimer);
+  const isSaved = await Storage.set('vpad.notes', notes) && await Storage.set('vpad.active_note', activeNoteId);
+  if (isSaved) messages.clear('notes');
+  else messages.show({ key: 'notes', text: 'Notes could not be saved. Copy this note to keep it', ms: 0, tone: 'warn' });
 }
 
-function scheduleSaveNotes() {
-  if (noteSaveStatus) {
-    noteSaveStatus.textContent = 'Saving...';
-    noteSaveStatus.className = 'saving';
-  }
-  if (saveNotesTimer) clearTimeout(saveNotesTimer);
-  saveNotesTimer = setTimeout(() => {
-    saveNotesImmediate();
-  }, 180);
+function saveNotesSoon() {
+  clearTimeout(saveNotesTimer);
+  saveNotesTimer = setTimeout(saveNotes, 180);
 }
 
-function getActiveNote() {
-  return notes.find(n => n.id === activeNoteId) || notes[0];
+function showNoteCopied(on = false) {
+  clearTimeout(noteCopiedTimer);
+  btnCopyNote.innerHTML = `${renderIcon(on ? 'Check' : 'Copy', { size: 13, strokeWidth: on ? 3 : 2.2 })}<span>${on ? 'Copied' : 'Copy'}</span>`;
+  btnCopyNote.disabled = isEmptyNote(activeNote());
+  if (on) noteCopiedTimer = setTimeout(showNoteCopied, 1500);
 }
 
-function updateNoteCounts() {
-  if (!noteWordCharCount) return;
-  const cur = getActiveNote();
-  const stats = calculateNoteStats(cur ? (cur.text || '') : '');
-  noteWordCharCount.textContent = `${stats.words} words · ${stats.chars} chars`;
+function showNote(note: NoteItem) {
+  activeNoteId = note.id;
+  richNotepad?.setContent(note.html, note.text);
+  noteEdited.textContent = editedLong(note.updatedAt);
+  showNoteCopied();
+  notesBox?.refresh();
 }
 
-function switchNote(noteId) {
-  activeNoteId = noteId;
-  Storage.set('vpad.active_note', activeNoteId);
-  const note = getActiveNote();
-  if (!note) return;
-
-  if (noteTitleInput) noteTitleInput.value = note.title || '';
-  if (richNotepad) {
-    richNotepad.setContent(note.html || note.text || '');
-  }
-  updateNoteCounts();
-
-  if (noteSelectComponent) {
-    const opts = notes.map(n => ({ value: n.id, label: n.title || 'Untitled Note' }));
-    noteSelectComponent.setOptions(opts, activeNoteId);
-  }
+function openNote(note: NoteItem) {
+  showNote(note);
+  void saveNotes();
+  richNotepad?.focus();
 }
 
-function createNote(title = 'Untitled Note') {
-  const newNote = {
-    id: uid(),
-    title: title.trim() || 'Untitled Note',
-    text: '',
-    html: '',
-    updatedAt: Date.now()
-  };
-  notes.unshift(newNote);
-  saveNotesImmediate();
-  switchNote(newNote.id);
-  if (richNotepad) richNotepad.focus();
+function newNote(title = '') {
+  // One empty note without a name is enough.
+  const unused = title ? undefined : notes.find(n => !n.title && isEmptyNote(n));
+  if (unused) return openNote(unused);
+  const note: NoteItem = { id: uid(), title, text: '', html: '', updatedAt: 0 };
+  notes.unshift(note);
+  openNote(note);
 }
 
-async function deleteActiveNote() {
-  if (notes.length <= 1) {
-    const onlyNote = notes[0];
-    const snapText = onlyNote.text;
-    const snapHtml = onlyNote.html;
-    const snapTitle = onlyNote.title;
-    onlyNote.text = '';
-    onlyNote.html = '';
-    onlyNote.title = 'General Notes';
-    onlyNote.updatedAt = Date.now();
-    await saveNotesImmediate();
-    switchNote(onlyNote.id);
-    showBanner('Note cleared', 'Undo', () => {
-      onlyNote.text = snapText;
-      onlyNote.html = snapHtml;
-      onlyNote.title = snapTitle;
-      saveNotesImmediate();
-      switchNote(onlyNote.id);
-    }, 4000, 'info');
-    return;
-  }
-
-  const deleted = getActiveNote();
-  const deletedIdx = notes.indexOf(deleted);
-  notes = notes.filter(n => n.id !== deleted.id);
-  const nextNote = notes[Math.min(deletedIdx, notes.length - 1)];
-  activeNoteId = nextNote.id;
-  await saveNotesImmediate();
-  switchNote(nextNote.id);
-
-  showBanner(`"${deleted.title || 'Note'}" deleted`, 'Undo', () => {
-    notes.splice(deletedIdx, 0, deleted);
-    activeNoteId = deleted.id;
-    saveNotesImmediate();
-    switchNote(deleted.id);
-  }, 4000, 'info');
-}
-
-async function copyActiveNote() {
-  const note = getActiveNote();
-  if (!note) return;
-  const plain = (note.text || '').trim() || (note.title || '').trim();
-  if (!plain) {
-    if (noteSaveStatus) {
-      noteSaveStatus.textContent = 'Empty note';
-      noteSaveStatus.className = 'saving';
-      setTimeout(() => {
-        noteSaveStatus.textContent = 'Saved';
-        noteSaveStatus.className = 'saved';
-      }, 1200);
-    }
-    return;
-  }
-  await writeDualClipboard(note.html || `<p>${escapeHtml(plain)}</p>`, plain);
-  if (btnCopyNote) {
-    const origHtml = btnCopyNote.innerHTML;
-    const origTitle = btnCopyNote.title;
-    btnCopyNote.classList.add('copied-success');
-    btnCopyNote.title = 'Copied';
-    btnCopyNote.innerHTML = renderIcon('Check', { size: 13, strokeWidth: 2.5 });
-
-    if (noteSaveStatus) {
-      noteSaveStatus.textContent = 'Copied';
-      noteSaveStatus.className = 'saved';
-    }
-
-    setTimeout(() => {
-      btnCopyNote.classList.remove('copied-success');
-      btnCopyNote.title = origTitle;
-      btnCopyNote.innerHTML = origHtml;
-      if (noteSaveStatus) {
-        noteSaveStatus.textContent = 'Saved';
-        noteSaveStatus.className = 'saved';
+function deleteNote(note: NoteItem) {
+  const at = notes.indexOf(note);
+  const before = activeNoteId;
+  const name = noteName(note);
+  notes.splice(at, 1);
+  const spare = notes.length ? null : readNotes([], uid)[0];
+  if (spare) notes.push(spare);
+  if (note.id === before) showNote(notes[Math.min(at, notes.length - 1)]);
+  else notesBox?.refresh();
+  void saveNotes();
+  messages.show({
+    text: `${name.length > 40 ? `${name.slice(0, 40)}…` : name} deleted`, ms: 6000,
+    actions: [{
+      label: 'Undo',
+      run: () => {
+        if (spare && isEmptyNote(spare)) notes = notes.filter(n => n !== spare);
+        notes.splice(at, 0, note);
+        notesBox?.close();
+        showNote(notes.find(n => n.id === before) ?? note);
+        void saveNotes();
       }
-    }, 1200);
-  }
+    }]
+  });
 }
 
-function initNoteSelect() {
-  if (!noteSelectMount) return;
-  const opts = notes.map(n => ({ value: n.id, label: n.title || 'Untitled Note' }));
-  noteSelectComponent = new CreatableSelect(noteSelectMount, {
-    options: opts,
-    value: activeNoteId,
-    placeholder: 'Search or new note...',
-    onChange: (val) => {
-      switchNote(val);
+async function copyNote() {
+  const note = activeNote();
+  if (isEmptyNote(note)) return;
+  if (await writeDualClipboard(htmlForCopy(note.html), note.text)) showNoteCopied(true);
+  else showBanner('Could not copy. Try again', null, null, 3000, 'error');
+}
+
+function initNotes() {
+  notesBox = new NotesBox(document.getElementById('notesBox'), {
+    notes: () => notes,
+    current: activeNote,
+    open: openNote,
+    create: newNote,
+    rename: (note, name) => {
+      note.title = name;
+      void saveNotes();
     },
-    onCreate: (opt) => {
-      createNote(opt.label);
-    }
+    remove: deleteNote
   });
+  document.getElementById('btnBackNotes').onclick = closeNotesView;
+  document.getElementById('btnNewNote').onclick = () => {
+    notesBox.close();
+    newNote();
+  };
+  btnCopyNote.onclick = copyNote;
 }
 
 function openNotesView() {
+  countUse('notepad');
   notesView.style.display = 'flex';
-  initRichNotepadInstance();
-  switchNote(activeNoteId);
-  if (richNotepad) richNotepad.focus();
+  document.body.classList.add('notes-open');
+  quickBook.setAttribute('aria-pressed', 'true');
+  richNotepad ??= new RichNotepad({
+    mountElement: document.getElementById('noteQuillMount'),
+    buttons: document.getElementById('noteFormats'),
+    onChange: ({ html, text }) => {
+      Object.assign(activeNote(), { html, text, updatedAt: Date.now() });
+      noteEdited.textContent = editedLong(Date.now());
+      showNoteCopied();
+      notesBox?.showName();
+      saveNotesSoon();
+    }
+  });
+  showNote(activeNote());
+  richNotepad.focus();
 }
 
 function closeNotesView() {
+  notesBox?.close();
   notesView.style.display = 'none';
+  document.body.classList.remove('notes-open');
+  quickBook.setAttribute('aria-pressed', 'false');
 }
 
-if (btnNotes) btnNotes.onclick = openNotesView;
-if (btnBackNotes) btnBackNotes.onclick = closeNotesView;
-if (btnNewNote) btnNewNote.onclick = () => createNote('Untitled Note');
-if (btnCopyNote) btnCopyNote.onclick = copyActiveNote;
-if (btnDeleteNote) btnDeleteNote.onclick = deleteActiveNote;
-
-if (noteTitleInput) {
-  noteTitleInput.addEventListener('input', () => {
-    const note = getActiveNote();
-    if (!note) return;
-    note.title = noteTitleInput.value.trim() || 'Untitled Note';
-    note.updatedAt = Date.now();
-    scheduleSaveNotes();
-    if (noteSelectComponent) {
-      const opts = notes.map(n => ({ value: n.id, label: n.title || 'Untitled Note' }));
-      noteSelectComponent.setOptions(opts, activeNoteId);
-    }
-  });
+function toggleNotesView() {
+  if (notesView.style.display !== 'none') closeNotesView();
+  else openNotesView();
 }
 
 /* ==========================================================================
    Initialization
    ========================================================================== */
-const CURRENT_CONFIG_VERSION = 3;
+const CURRENT_CONFIG_VERSION = 22;
 
 function syncVettingTypesWithDefaults(userTypes: VettingType[]): { types: VettingType[]; modified: boolean } {
   const defaults = defaultVettingTypes();
@@ -6874,6 +6092,13 @@ function syncVettingTypesWithDefaults(userTypes: VettingType[]): { types: Vettin
   return { types: result, modified };
 }
 
+/** Upgrades first: it knows where new fields go, while the sync adds what is still missing at the end. */
+function upToDate(saved: VettingType[], version: number): { types: VettingType[]; modified: boolean } {
+  if (version < CURRENT_CONFIG_VERSION) upgradeTypes(saved, defaultVettingTypes(), version);
+  if (version < defaultConfig.typeOrderSince) sortTypes(saved, defaultVettingTypes());
+  return syncVettingTypesWithDefaults(saved);
+}
+
 async function init() {
   logger.initGlobalHandlers();
   initIcons();
@@ -6882,7 +6107,7 @@ async function init() {
   const savedConfigVer = await Storage.get('vpad.config_version', 0);
 
   if (Array.isArray(loadedTypes) && loadedTypes.length > 0) {
-    const { types: synced, modified } = syncVettingTypesWithDefaults(loadedTypes);
+    const { types: synced, modified } = upToDate(loadedTypes, savedConfigVer);
     types = synced;
     if (modified || savedConfigVer < CURRENT_CONFIG_VERSION) {
       await Storage.set('vpad.types', types);
@@ -6898,7 +6123,7 @@ async function init() {
   if (loadedSettings) settings = Object.assign(settings, loadedSettings);
 
   await loadNotes();
-  initNoteSelect();
+  initNotes();
 
   activeTypeId = await Storage.get('vpad.active', null);
   if (!activeTypeId || activeTypeId === 'undecided' || !types.some(t => t.id === activeTypeId)) {
@@ -6907,10 +6132,10 @@ async function init() {
 
   applyTheme(settings.theme || 'auto');
   initTypeSelect();
-  await loadNotesMaxLines();
   renderForm();
-  updateCommentInput();
   await initCallPad();
+  await initQuickNotes();
+  initStats();
   initMenu();
   await loadQuickTemplates();
 
@@ -6925,8 +6150,8 @@ async function init() {
   });
 
   clearCallpadOnClear = Boolean(await Storage.get('vpad.clear_callpad_on_clear', false));
-  await initBreakNotifier();
   await checkClipboardForVetting();
+  await watchView360();
 }
 
 init();

@@ -1,5 +1,6 @@
 {
   "manifest_version": 3,
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsw8iRY659r6fH68aC0mb4GNveizUkeVmnfmI9sZIu2VQJ/sN7bLJmXQXwbgYP9z3R/V0yZIc6XA2ODDZxZcI29eV/kpXATQ8ht8ZOUQByJfOThfzasfn/v/G7QROImJCDMleAZuQRcQ62O9potyus5v0/vl07NhHS0HDVyF2a52S9iOBqWWNcTqKZGP0F0tagUJ9b7HoJfXrZWZNBiUCymchVGNb8v88pkOL6n4miWA+8e5pVVdSue74P7kh3mSBwiZWXrxwu23Z8b+u60PWinzFCVMsFsMPCPnUqbD0ztzrlq1rT31HdTNzjFmWKf0JpRfde//HkWlqnlaKK0ExQwIDAQAB",
   "name": "Vetting Notepad",
   "version": "3.3.0",
   "description": "Ultra-compact vetting notepad tool for call agents with customizable items, live character guide, and auto-clear.",
@@ -7,7 +8,6 @@
     "storage",
     "clipboardWrite",
     "clipboardRead",
-    "notifications",
     "downloads"
   ],
   "background": {
@@ -28,11 +28,10 @@
   "content_scripts": [
     {
       "matches": [
-        "http://*/*",
-        "https://*/*"
+        "https://*.view360.safaricom.co.ke/*"
       ],
       "js": [
-        "src/content/break-overlay.ts"
+        "src/content/view360.ts"
       ],
       "run_at": "document_idle"
     }

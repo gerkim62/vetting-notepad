@@ -71,7 +71,7 @@ describe('Feature Enhancements: Policy, DIY Unified, Shift+Enter & Multiline', (
       expect(hakikisha?.id).toBe('diy_hakikisha');
       expect(hakikisha?.label).toBe('Hakikisha');
       expect(hakikisha?.adviceText).toBeDefined();
-      expect(hakikisha?.smsId).toBeUndefined();
+      expect(config.quickSmsTemplates.some(s => s.id === hakikisha?.smsId)).toBe(true);
 
       const rev456 = reversal?.diyActions?.find(d => d.id === 'diy_reversal_456');
       expect(rev456?.id).toBe('diy_reversal_456');
@@ -161,29 +161,12 @@ describe('Feature Enhancements: Policy, DIY Unified, Shift+Enter & Multiline', (
     });
   });
 
-  describe('5. Paybill Reversal DIY SMS Action & Field Linking', () => {
-    it('verifies Paybill Reversal has linked SMS action and required fields', () => {
-      const pbr = config.types.find(t => t.id === 'paybill_reversal');
-      expect(pbr).toBeDefined();
-
-      const diySms = pbr?.diyActions?.find(d => d.id === 'diy_paybill_merchant_sms');
-      expect(diySms).toBeDefined();
-      expect(diySms?.smsId).toBe('sms_paybill_rev');
-      expect(diySms?.varMap).toEqual({
-        ORGANIZATION: 'pbr_orgname',
-        PHONE: 'pbr_merchantphone',
-        'TXN CODE': 'pbr_txnid'
-      });
-
-      // Vetting fields with clipboard parser mappings
-      const orgField = pbr?.required.find(f => f.id === 'pbr_orgname');
-      expect(orgField?.mpesaTxn).toBe('orgName');
-
-      const txnField = pbr?.required.find(f => f.id === 'pbr_txnid');
-      expect(txnField?.mpesaTxn).toBe('receiptNumber');
-
-      const phoneField = pbr?.optional.find(f => f.id === 'pbr_merchantphone');
-      expect(phoneField?.label).toContain('Merchant Contact');
+  describe('5. Paybill Reversal contacts', () => {
+    it('names an SMS template and its blanks', () => {
+      const { contacts, required, optional } = config.types.find(t => t.id === 'paybill_reversal')!;
+      const sms = config.quickSmsTemplates.find(s => s.id === contacts!.sms)!;
+      for (const blank of [contacts!.name, contacts!.phone, contacts!.code]) expect(sms.text).toContain(`{${blank}}`);
+      expect([...required, ...optional]).toEqual([]);
     });
   });
 });

@@ -9,10 +9,8 @@ describe('Central Keyboard Shortcuts Engine', () => {
     handlers = {
       toggleNotes: vi.fn(),
       toggleCallpad: vi.fn(),
-      toggleBreaks: vi.fn(),
       toggleQuickSms: vi.fn(),
       toggleSettings: vi.fn(),
-      togglePreview: vi.fn(),
       handleEscape: vi.fn(),
       copyVetting: vi.fn(),
       pasteVetting: vi.fn(),
@@ -54,19 +52,6 @@ describe('Central Keyboard Shortcuts Engine', () => {
     expect(handlers.toggleCallpad).toHaveBeenCalledTimes(1);
   });
 
-  it('triggers toggleBreaks on Alt+Shift+B', () => {
-    const event = new KeyboardEvent('keydown', {
-      key: 'B',
-      code: 'KeyB',
-      altKey: true,
-      shiftKey: true,
-      bubbles: true,
-      cancelable: true
-    });
-    document.dispatchEvent(event);
-    expect(handlers.toggleBreaks).toHaveBeenCalledTimes(1);
-  });
-
   it('triggers toggleSettings on Alt+Shift+S', () => {
     const event = new KeyboardEvent('keydown', {
       key: 'S',
@@ -78,19 +63,6 @@ describe('Central Keyboard Shortcuts Engine', () => {
     });
     document.dispatchEvent(event);
     expect(handlers.toggleSettings).toHaveBeenCalledTimes(1);
-  });
-
-  it('triggers togglePreview on Alt+Shift+P', () => {
-    const event = new KeyboardEvent('keydown', {
-      key: 'P',
-      code: 'KeyP',
-      altKey: true,
-      shiftKey: true,
-      bubbles: true,
-      cancelable: true
-    });
-    document.dispatchEvent(event);
-    expect(handlers.togglePreview).toHaveBeenCalledTimes(1);
   });
 
   it('triggers toggleQuickSms on Alt+Shift+M', () => {

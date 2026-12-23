@@ -22,19 +22,9 @@ export function initShortcuts(handlers: ShortcutHandlers = {}): () => void {
         handlers.toggleCallpad?.();
         return;
       }
-      if (code === 'KeyB' || key === 'B') {
-        e.preventDefault();
-        handlers.toggleBreaks?.();
-        return;
-      }
       if (code === 'KeyS' || key === 'S') {
         e.preventDefault();
         handlers.toggleSettings?.();
-        return;
-      }
-      if (code === 'KeyP' || key === 'P') {
-        e.preventDefault();
-        handlers.togglePreview?.();
         return;
       }
       if (code === 'KeyM' || key === 'M') {

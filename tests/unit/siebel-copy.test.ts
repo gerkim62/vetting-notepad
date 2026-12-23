@@ -163,18 +163,6 @@ Year of Birth: 1996 (Passed)`;
     expect(parsed.comment).toBeFalsy();
   });
 
-  it('verifies default outcomes exist on swap and startkey in config', () => {
-    const swapType = types.find(t => t.id === 'swap');
-    expect(swapType?.outcomes).toBeDefined();
-    expect(swapType?.outcomes?.length).toBeGreaterThanOrEqual(2);
-    expect(swapType?.outcomes?.find(o => o.isDefault)?.line1Text).toBe('Line swapped successfully');
-
-    const startKeyType = types.find(t => t.id === 'startkey');
-    expect(startKeyType?.outcomes).toBeDefined();
-    expect(startKeyType?.outcomes?.find(o => o.isDefault)?.line1Text).toBe('Start Key issued');
-    expect(startKeyType?.outcomes?.find(o => o.id === 'sk_not_issued')?.line1Text).toBe('Start Key not issued');
-  });
-
   it('verifies Calling on Behalf policy chip exists on startkey in config', () => {
     const startKeyType = types.find(t => t.id === 'startkey');
     const onBehalfField = startKeyType?.optional.find(f => f.id === 'sk_call_on_behalf');

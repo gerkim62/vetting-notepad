@@ -17,6 +17,8 @@ import {
 } from '../types/index.js';
 
 export interface BuildExportOptions {
+  /** Version of the saved types. Missing in older files. */
+  configVersion?: number;
   types?: VettingType[];
   settings?: Partial<AppSettings>;
   savedComments?: string[];
@@ -24,6 +26,7 @@ export interface BuildExportOptions {
   appVersion?: string | null;
   quickSmsTemplates?: QuickSmsTemplate[];
   quickInteractionTemplates?: QuickInteractionTemplate[];
+  contacts?: Record<string, unknown>;
 }
 
 export interface ExportResult {
@@ -46,7 +49,6 @@ export interface DiagnosticsContext {
   settings?: Partial<AppSettings>;
   activeTypeId?: string | null;
   storageDump?: Record<string, unknown>;
-  breakSchedule?: Record<string, unknown> | null;
   currentValues?: Record<string, unknown>;
   errors?: unknown[];
   logs?: unknown[];
@@ -62,7 +64,9 @@ export function buildExportPayload({
   activeTypeId = null,
   appVersion = null,
   quickSmsTemplates = [],
-  quickInteractionTemplates = []
+  quickInteractionTemplates = [],
+  contacts,
+  configVersion
 }: BuildExportOptions = {}): ExportPayload {
   const completeSettings: AppSettings = {
     theme: settings.theme ?? 'auto',
@@ -74,12 +78,14 @@ export function buildExportPayload({
     version: 2,
     appVersion: appVersion ?? getAppVersion(),
     exportedAt: new Date().toISOString(),
+    configVersion,
     types,
     settings: completeSettings,
     savedComments,
     activeTypeId,
     quickSmsTemplates,
-    quickInteractionTemplates
+    quickInteractionTemplates,
+    ...(contacts && { contacts })
   };
 }
 
@@ -116,6 +122,7 @@ export function validateImportPayload(data: unknown): ValidationResult {
     version: typeof record.version === 'number' ? record.version : 2,
     appVersion: typeof record.appVersion === 'string' ? record.appVersion : getAppVersion(),
     exportedAt: typeof record.exportedAt === 'string' ? record.exportedAt : new Date().toISOString(),
+    configVersion: typeof record.configVersion === 'number' ? record.configVersion : undefined,
     types: Array.isArray(record.types) ? record.types.filter((t): t is VettingType => typeof t === 'object' && t !== null && 'id' in t && 'name' in t) : [],
     settings: {
       theme: typeof settingsRecord.theme === 'string' ? settingsRecord.theme : 'auto',
@@ -128,7 +135,8 @@ export function validateImportPayload(data: unknown): ValidationResult {
       : undefined,
     quickInteractionTemplates: Array.isArray(record.quickInteractionTemplates)
       ? record.quickInteractionTemplates.filter(isTemplateItem<QuickInteractionTemplate>)
-      : undefined
+      : undefined,
+    contacts: record.contacts && typeof record.contacts === 'object' ? { ...record.contacts } : undefined
   };
 
   return { valid: true, payload: parsedPayload };
@@ -225,7 +233,6 @@ export function buildDebugDiagnostics({
   settings = {},
   activeTypeId = null,
   storageDump = {},
-  breakSchedule = null,
   currentValues = {},
   errors = logger.getErrors(),
   logs = logger.getLogs()
@@ -272,9 +279,6 @@ export function buildDebugDiagnostics({
       settings: {
         theme: settings.theme,
         autoClear: settings.autoClear
-      },
-      breakNotifier: {
-        configured: Boolean(breakSchedule && Object.keys(breakSchedule).length > 0)
       }
     },
     storage: {

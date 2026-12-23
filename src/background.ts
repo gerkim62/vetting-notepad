@@ -1,9 +1,10 @@
 // Background Service Worker for Vetting Notepad
 // Opens the notepad in its own dedicated, resizable standalone window (type: 'popup')
-// Defaults to the right-most edge flush against the active browser window, enforces minimum width of 200px,
+// Defaults to the right-most edge flush against the active browser window, enforces a minimum width,
 // and remembers position & dimensions once moved by the user.
 
 import { logger } from './lib/logger.js';
+import { MIN_WINDOW_WIDTH } from './lib/window-size.js';
 
 interface SavedBounds {
   v?: number;
@@ -70,12 +71,11 @@ chrome.action.onClicked.addListener(async () => {
     logger.captureError('background', err, { action: 'loadWindowBounds' });
   }
 
-  // Enforce strictly 200px minimum width
-  let width = 200;
+  let width = MIN_WINDOW_WIDTH;
   let height = 750;
 
   if (savedBounds) {
-    if (typeof savedBounds.width === 'number') width = Math.max(200, savedBounds.width);
+    if (typeof savedBounds.width === 'number') width = Math.max(MIN_WINDOW_WIDTH, savedBounds.width);
     if (typeof savedBounds.height === 'number') height = Math.max(400, savedBounds.height);
   } else if (currentWin && typeof currentWin.height === 'number') {
     height = Math.max(500, currentWin.height);
@@ -91,7 +91,9 @@ chrome.action.onClicked.addListener(async () => {
 
   // If user previously moved the window (v2 bounds format), restore their chosen position
   if (savedBounds && savedBounds.v === 2) {
-    if (typeof savedBounds.left === 'number') left = Math.max(0, savedBounds.left);
+    // A window saved narrower than the minimum keeps its right edge, so that it does not grow off the screen.
+    const grown = width - (savedBounds.width ?? width);
+    if (typeof savedBounds.left === 'number') left = Math.max(0, savedBounds.left - grown);
     if (typeof savedBounds.top === 'number') top = Math.max(0, savedBounds.top);
   }
 
@@ -139,16 +141,16 @@ chrome.action.onClicked.addListener(async () => {
   }
 });
 
-// Continuously remember window position and strictly enforce minimum 200px width
+// Continuously remember window position and strictly enforce the minimum width
 chrome.windows.onBoundsChanged.addListener(async (win) => {
   if (typeof win.id === 'number' && win.id === vettingWindowId && win.state === 'normal') {
     if (isAdjustingBounds) return;
 
-    // If window shrunk below 200px on resize or reposition, immediately force it back to 200px
-    if (typeof win.width === 'number' && win.width < 200) {
+    // If the window shrunk below the minimum on resize or reposition, immediately force it back
+    if (typeof win.width === 'number' && win.width < MIN_WINDOW_WIDTH) {
       isAdjustingBounds = true;
       try {
-        await chrome.windows.update(win.id, { width: 200 });
+        await chrome.windows.update(win.id, { width: MIN_WINDOW_WIDTH });
       } catch (err) {
         logger.captureError('background', err, { action: 'enforceMinWidth', winId: win.id });
       }
@@ -160,7 +162,7 @@ chrome.windows.onBoundsChanged.addListener(async (win) => {
       v: 2,
       left: win.left,
       top: win.top,
-      width: Math.max(200, win.width ?? 200),
+      width: Math.max(MIN_WINDOW_WIDTH, win.width ?? MIN_WINDOW_WIDTH),
       height: Math.max(400, win.height ?? 400)
     };
     try {

@@ -10,13 +10,13 @@ import {
   Bookmark,
   BookmarkX,
   Bug,
+  ChartColumn,
   Check,
   ChevronDown,
   ChevronLeft,
   Clipboard,
   ClipboardPaste,
   Clock,
-  Coffee,
   Copy,
   Download,
   ExternalLink,
@@ -41,15 +41,21 @@ import {
   Shield,
   ShieldAlert,
   ShieldCheck,
+  TextWrap,
   Trash2,
   Upload,
-  Utensils,
   X,
   Zap,
   createIcons,
   type IconNode
 } from 'lucide';
 import { logger } from './logger.js';
+
+/** Drawn for Notes, in the shape Lucide uses. */
+const NOTEBOOK: IconNode = [
+  ['rect', { x: '5', y: '3', width: '15', height: '18', rx: '2' }],
+  ['path', { d: 'M9.5 3v18M3 8h3.5M3 12h3.5M3 16h3.5' }]
+];
 
 export const SUPPORTED_ICONS: Record<string, IconNode> = {
   AlertCircle,
@@ -58,13 +64,13 @@ export const SUPPORTED_ICONS: Record<string, IconNode> = {
   Bookmark,
   BookmarkX,
   Bug,
+  ChartColumn,
   Check,
   ChevronDown,
   ChevronLeft,
   Clipboard,
   ClipboardPaste,
   Clock,
-  Coffee,
   Copy,
   Download,
   ExternalLink,
@@ -89,9 +95,9 @@ export const SUPPORTED_ICONS: Record<string, IconNode> = {
   Shield,
   ShieldAlert,
   ShieldCheck,
+  TextWrap,
   Trash2,
   Upload,
-  Utensils,
   X,
   Zap,
   'shield': Shield,
@@ -104,18 +110,20 @@ export const SUPPORTED_ICONS: Record<string, IconNode> = {
   'bookmark': Bookmark,
   'bookmark-x': BookmarkX,
   'bug': Bug,
+  'chart-column': ChartColumn,
   'check': Check,
   'chevron-down': ChevronDown,
   'chevron-left': ChevronLeft,
   'clipboard': Clipboard,
   'clipboard-paste': ClipboardPaste,
   'clock': Clock,
-  'coffee': Coffee,
   'copy': Copy,
   'download': Download,
   'external-link': ExternalLink,
   'eye': Eye,
   'file-text': FileText,
+  'notebook': NOTEBOOK,
+  'Notebook': NOTEBOOK,
   'flag': Flag,
   'help-circle': HelpCircle,
   'info': Info,
@@ -134,7 +142,6 @@ export const SUPPORTED_ICONS: Record<string, IconNode> = {
   'settings': Settings,
   'trash-2': Trash2,
   'upload': Upload,
-  'utensils': Utensils,
   'x': X,
   'zap': Zap
 };

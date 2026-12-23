@@ -1,0 +1,199 @@
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { V360_LINK, V360_UPDATE } from '../../src/lib/view360.js';
+import { CALLER_INPUT_ID, CALL_ATTR, V360_CALLER, V360_HELLO, V360_SHOWN } from '../../src/lib/caller.js';
+import { view360Page } from './view360-page.js';
+
+const send = vi.fn();
+let hello: (m: unknown, s: { id?: string }, r: () => void) => void;
+const sent = (type: string) => send.mock.calls.map(c => c[0]).filter(m => m.type === type);
+const button = () => document.querySelector<HTMLButtonElement>('#vpad-send-to-notepad')!;
+const label = () => button().querySelector('span:not([aria-hidden])')!.textContent;
+const viewAll = () => [...document.querySelectorAll('button')].find(b => b.textContent === 'View All')!;
+const settle = () => vi.advanceTimersByTimeAsync(600);
+
+beforeAll(async () => {
+  vi.useFakeTimers();
+  Object.assign(chrome.runtime, { id: 'me', sendMessage: send, onMessage: { addListener: (l: typeof hello) => { hello = l; } } });
+  document.body.innerHTML = view360Page();
+  await import('../../src/content/view360.js');
+});
+beforeEach(async () => {
+  send.mockReset().mockResolvedValue({ ok: true });
+  document.body.innerHTML = view360Page();
+  await settle();
+});
+afterEach(() => vi.advanceTimersByTimeAsync(3000));
+
+describe('Send to Notepad button', () => {
+  it('sits under the title, not next to View All', () => {
+    const title = viewAll().parentElement!.firstElementChild as HTMLElement;
+    expect(button().parentElement).toBe(title);
+    expect(title.style.flexDirection).toBe('column');
+    expect(label()).toBe('Send to Notepad');
+  });
+
+  it('sends the customer, shows Sent with a tick, then returns to idle', async () => {
+    button().click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ type: V360_LINK }));
+    expect(button().dataset.state).toBe('sent');
+    expect(label()).toBe('Sent');
+    expect(button().querySelector('svg')).toBeTruthy();
+    button().querySelector('.out')!.dispatchEvent(new Event('animationend'));
+    expect(button().querySelectorAll('span')).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(label()).toBe('Send to Notepad');
+  });
+
+  it('never stacks labels when clicked quickly', async () => {
+    send.mockRejectedValueOnce(new Error('closed'));
+    button().click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(label()).toBe('Open notepad');
+    button().click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(label()).toBe('Sent');
+    expect(button().querySelectorAll('span')).toHaveLength(2);
+  });
+
+  it('says so while the card is still loading', async () => {
+    document.body.innerHTML = view360Page({ msisdn: '733333333' }).replace('01234567', 'N/A');
+    await settle();
+    button().click();
+    expect(label()).toBe('Still loading…');
+    expect(sent(V360_LINK)).toEqual([]);
+  });
+
+  it('comes back with its state and layout when View 360 redraws the title', async () => {
+    button().click();
+    await vi.advanceTimersByTimeAsync(0);
+    const title = viewAll().parentElement!.firstElementChild!;
+    title.outerHTML = '<div><p>Bio Card</p></div>';
+    await settle();
+    expect(document.querySelectorAll('#vpad-send-to-notepad')).toHaveLength(1);
+    expect(label()).toBe('Sent');
+    expect((viewAll().parentElement!.firstElementChild as HTMLElement).style.flexDirection).toBe('column');
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(label()).toBe('Send to Notepad');
+  });
+
+  it('keeps updating the linked customer after a click, but not because its own label changed', async () => {
+    button().click();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(sent(V360_UPDATE)).toHaveLength(0);
+    [...document.querySelectorAll('p')].find(p => p.textContent === '3000 KES')!.textContent = '4000 KES';
+    await settle();
+    expect(sent(V360_UPDATE)).toHaveLength(1);
+  });
+});
+
+describe('telling the notepad about calls and customers', () => {
+  const boxHtml = (number = '', call = '') => `<input type="hidden" id="${CALLER_INPUT_ID}" value="${number}" ${CALL_ATTR}="${call}">`;
+  const input = () => document.getElementById(CALLER_INPUT_ID)!;
+  const set = (number: string, call: string) => {
+    input().setAttribute('value', number);
+    input().setAttribute(CALL_ATTR, call);
+  };
+  const told = () => sent(V360_CALLER).map(m => `${m.number} ${m.call}`.trim());
+  const soon = () => vi.advanceTimersByTimeAsync(0);
+  beforeEach(async () => {
+    document.body.insertAdjacentHTML('beforeend', boxHtml());
+    await vi.advanceTimersByTimeAsync(6000);
+    send.mockClear();
+  });
+
+  it('reports a call at once when it starts and ends, number and hash in one report', async () => {
+    set('711111111', 'a1');
+    await soon();
+    expect(sent(V360_CALLER)).toEqual([{ type: V360_CALLER, number: '711111111', call: 'a1' }]);
+    set('711111111', 'a1');
+    await soon();
+    set('', '');
+    await soon();
+    set('hello', 'x1');
+    await soon();
+    expect(told()).toEqual(['711111111 a1', '']);
+  });
+
+  it('reports the same number again when the hash is new', async () => {
+    set('711111111', 'a1');
+    await soon();
+    set('711111111', 'a2');
+    await soon();
+    expect(told()).toEqual(['711111111 a1', '711111111 a2']);
+  });
+
+  it('says nothing about a number with a missing or bad hash', async () => {
+    set('711111111', '');
+    await soon();
+    set('711111111', 'a b');
+    await soon();
+    input().removeAttribute(CALL_ATTR);
+    await soon();
+    expect(told()).toEqual([]);
+    set('711111111', 'a1');
+    await soon();
+    expect(told()).toEqual(['711111111 a1']);
+  });
+
+  it('follows the input when the page removes it and adds it back', async () => {
+    set('711111111', 'a1');
+    await soon();
+    const old = input();
+    old.remove();
+    await soon();
+    document.body.insertAdjacentHTML('beforeend', boxHtml('711111111', 'a1'));
+    await soon();
+    expect(told()).toEqual(['711111111 a1']);
+    old.setAttribute('value', '733333333');
+    set('722222222', 'b1');
+    await soon();
+    input().outerHTML = boxHtml('744444444', 'c1');
+    await soon();
+    expect(told()).toEqual(['711111111 a1', '722222222 b1', '744444444 c1']);
+  });
+
+  it('does not miss a change that comes while the notepad is being told', async () => {
+    let answerNow = (_: unknown) => {};
+    send.mockImplementationOnce(() => new Promise(r => { answerNow = r; }));
+    set('711111111', 'a1');
+    await soon();
+    set('722222222', 'b1');
+    await soon();
+    expect(told()).toEqual(['711111111 a1']);
+    answerNow({ ok: true });
+    await soon();
+    expect(told()).toEqual(['711111111 a1', '722222222 b1']);
+  });
+
+  it('says it when a notepad opens, after finding none, and repeats itself for the next one', async () => {
+    send.mockRejectedValue(new Error('closed'));
+    set('722222222', 'b1');
+    await vi.advanceTimersByTimeAsync(5000);
+    send.mockReset().mockResolvedValue({ ok: true });
+    for (let i = 1; i <= 2; i++) {
+      hello({ type: V360_HELLO }, { id: 'me' }, () => {});
+      await soon();
+      expect(told()).toEqual(Array(i).fill('722222222 b1'));
+    }
+    expect(sent(V360_SHOWN)).toEqual([{ type: V360_SHOWN, idNumber: '01234567' }, { type: V360_SHOWN, idNumber: '01234567' }]);
+  });
+
+  it('says nothing about calls without the input, and does not look on a timer', async () => {
+    input().remove();
+    await settle();
+    const look = vi.spyOn(document, 'getElementById');
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(look).not.toHaveBeenCalled();
+    look.mockRestore();
+    hello({ type: V360_HELLO }, { id: 'me' }, () => {});
+    await soon();
+    expect(told()).toEqual([]);
+  });
+
+  it('reports another customer without being linked, and sends only the ID number', async () => {
+    document.body.innerHTML = view360Page({ msisdn: '722222222', id: '7654321' });
+    await settle();
+    expect(send.mock.calls.map(c => c[0])).toEqual([{ type: V360_SHOWN, idNumber: '7654321' }]);
+  });
+});

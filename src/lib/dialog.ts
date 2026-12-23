@@ -31,10 +31,8 @@ export const DEFAULT_KEYBOARD_SHORTCUTS: ShortcutGroup[] = [
     items: [
       { desc: 'Notes', keys: ['Alt', 'Shift', 'N'], action: 'toggleNotes' },
       { desc: 'Scratchpad', keys: ['Alt', 'Shift', 'C'], action: 'toggleCallpad' },
-      { desc: 'Break Notifier', keys: ['Alt', 'Shift', 'B'], action: 'toggleBreaks' },
       { desc: 'Quick SMS', keys: ['Alt', 'Shift', 'M'], action: 'toggleQuickSms' },
-      { desc: 'Settings', keys: ['Alt', 'Shift', 'S'], action: 'toggleSettings' },
-      { desc: 'Toggle Preview', keys: ['Alt', 'Shift', 'P'], action: 'togglePreview' }
+      { desc: 'Settings', keys: ['Alt', 'Shift', 'S'], action: 'toggleSettings' }
     ]
   },
   {

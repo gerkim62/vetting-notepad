@@ -4,13 +4,30 @@
  */
 
 import { VettingType, VettingField } from '../types/index.js';
+import { labelMain, noteLabel, noteName, policyNote, readAutoText } from './note.js';
 
 export interface ParsedVettingResult {
   typeId: string | null;
   comment: string;
   values: Record<string, string>;
   status: Record<string, string | null>;
+  /** Self-service advice, outcome and second failure, when the note says so. */
+  diy?: string[];
+  outcome?: string;
+  attempt?: number;
 }
+
+const OLD_DECLINED = 'policy restriction triggered.';
+
+/** The type whose name or short name starts the note. `preferred` wins when two types share it. */
+function typeByHead(firstLine: string, types: VettingType[], preferred: string | null): VettingType | null {
+  const line = firstLine.trim().toLowerCase();
+  const found = types.filter(t => [t.name, noteName(t)].some(n => line === n.toLowerCase() || line.startsWith(`${n.toLowerCase()}:`)));
+  return found.find(t => t.id === preferred) ?? found.sort((a, b) => noteName(b).length - noteName(a).length)[0] ?? null;
+}
+
+const isLabel = (it: VettingField, key: string): boolean =>
+  [noteLabel(it), labelMain(it.label), ...(it.was || []).map(labelMain)].some(l => l.toLowerCase() === key.toLowerCase());
 
 function cleanLabel(rawLabel?: string | null): string {
   if (!rawLabel) return '';
@@ -28,6 +45,12 @@ export function isVettingClipboardText(rawText: string | null | undefined, types
   if (lines.length < 2) return false;
 
   const firstLine = (lines[0] ?? '').toLowerCase();
+
+  const named = typeByHead(firstLine, types, null);
+  if (named) {
+    const items = [...(named.required || []), ...(named.optional || [])];
+    if (lines.slice(1).some(l => items.some(it => isLabel(it, l.split(':')[0]?.trim() ?? '')))) return true;
+  }
 
   // Check header match
   for (const t of types) {
@@ -77,7 +100,8 @@ export function parseVettingText(rawText: string | null | undefined, types: Vett
   if (lines.length === 0) return result;
 
   // 1. Detect Type
-  let matchedType: VettingType | null = null;
+  let matchedType: VettingType | null = typeByHead(lines[0] ?? '', types, fallbackTypeId);
+  const headed = matchedType !== null;
   const firstLine = (lines[0] ?? '').toLowerCase();
 
   // Sort by copyTitle / name length descending so longer/more specific names match first (e.g. 'Airtime Reversal' before 'M-PESA Reversal')
@@ -87,7 +111,7 @@ export function parseVettingText(rawText: string | null | undefined, types: Vett
     return bLen - aLen;
   });
 
-  for (const t of sortedTypes) {
+  if (!matchedType) for (const t of sortedTypes) {
     const copyTitle = (t.copyTitle || `${t.name} – Vetting`).toLowerCase();
     const typeName = t.name.toLowerCase();
     if (
@@ -154,6 +178,8 @@ export function parseVettingText(rawText: string | null | undefined, types: Vett
 
   // Helper to match a field by label string
   const findField = (keyStr: string): VettingField | null => {
+    const exact = allItems.find(it => it.itemType !== 'policy' && isLabel(it, keyStr));
+    if (exact) return exact;
     const cleanKey = cleanLabel(keyStr).replace(/[^a-z0-9]/g, ' ').trim();
     const keyTokens = cleanKey.split(/\s+/).filter(Boolean);
 
@@ -191,6 +217,7 @@ export function parseVettingText(rawText: string | null | undefined, types: Vett
     const copyTitle = (matchedType.copyTitle || `${matchedType.name} – Vetting`).toLowerCase();
     const typeName = matchedType.name.toLowerCase();
     if (
+      headed ||
       l0Lower === copyTitle ||
       l0Lower.startsWith(`${copyTitle}:`) ||
       l0Lower.startsWith(`${typeName}:`) ||
@@ -204,7 +231,14 @@ export function parseVettingText(rawText: string | null | undefined, types: Vett
         const potentialComment = l0.slice(colonIdx + 1).trim();
         // If not empty and not just the type name/vetting
         if (potentialComment && !potentialComment.toLowerCase().includes('– vetting')) {
-          result.comment = potentialComment;
+          const auto = readAutoText(matchedType, potentialComment);
+          if (!auto) result.comment = potentialComment;
+          else {
+            result.diy = auto.diy;
+            if (auto.outcome) result.outcome = auto.outcome;
+            if (auto.attempt) result.attempt = auto.attempt;
+            if (auto.policyId) result.status[auto.policyId] = 'failed';
+          }
         }
       }
     }
@@ -226,6 +260,33 @@ export function parseVettingText(rawText: string | null | undefined, types: Vett
       continue;
     }
 
+    // The rule that stopped the vetting, under the agent's own comment.
+    const stopped = allItems.find(it => it.itemType === 'policy' && policyNote(it) === line);
+    if (stopped) {
+      result.status[stopped.id] = 'failed';
+      continue;
+    }
+    // The same in older notes. Only one reason is kept.
+    const rule = line.match(/^(.+?):\s*Violated \(Policy Restriction\)$/i)?.[1]?.trim();
+    if (rule) {
+      const policy = allItems.find(it => it.itemType === 'policy' && isLabel(it, rule));
+      // Two old rules had the same name. The advice on the top line tells which one it was.
+      const other = result.comment.toLowerCase().startsWith(OLD_DECLINED) && !result.comment.includes(policy?.violationAdvice ?? '');
+      const already = allItems.some(it => it.itemType === 'policy' && result.status[it.id] === 'failed');
+      if (policy && !other && !already) result.status[policy.id] = 'failed';
+      continue;
+    }
+    // A finished step. One that is no longer in this type must not end up in another field.
+    const step = line.match(/^([^:]+):\s*Done$/)?.[1]?.trim();
+    if (step) {
+      const action = allItems.find(it => it.itemType === 'action' && isLabel(it, step));
+      if (action) {
+        result.status[action.id] = 'passed';
+        result.values[action.id] = 'Done';
+      }
+      if (action || !allItems.some(it => isLabel(it, step))) continue;
+    }
+
     if (!line.includes(':')) {
       // Unlabeled line -> Treat as comment if no comment set yet
       if (!result.comment) {
@@ -240,7 +301,7 @@ export function parseVettingText(rawText: string | null | undefined, types: Vett
     const kvSegments = line.split(/,\s*(?=[^:]+:)/);
 
     for (const segment of kvSegments) {
-      const match = segment.match(/^\s*([^:]+?)\s*:\s*(.*?)(?:\s*\((Passed|Failed)\))?\s*$/i);
+      const match = segment.match(/^\s*([^:]+?)\s*:\s*(.*?)(?:\s*\((Passed|Failed|not counted)\))?\s*$/i);
       if (match) {
         const rawKey = (match[1] ?? '').trim();
         let rawVal = (match[2] ?? '').trim();
@@ -259,7 +320,8 @@ export function parseVettingText(rawText: string | null | undefined, types: Vett
           const groupMembers = allItems.filter(it => it.group === matchedGroupItem.group);
           if (groupMembers.length > 0) {
             const isFailedVal = rawVal.toLowerCase() === 'failed' || rawStatus === 'failed';
-            const isPassedVal = rawVal.toLowerCase() === 'passed' || rawStatus === 'passed';
+            // No mark means passed. Only failed answers are marked now.
+            const isPassedVal = !isFailedVal;
 
             if (rawVal.includes('/')) {
               const parts = rawVal.split('/').map(s => s.trim());
@@ -289,7 +351,7 @@ export function parseVettingText(rawText: string | null | undefined, types: Vett
             result.status[field.id] = 'failed';
           } else if (rawStatus === 'failed') {
             result.status[field.id] = 'failed';
-          } else if (rawStatus === 'passed') {
+          } else if (rawStatus === 'passed' || (!rawStatus && ['primary', 'secondary'].includes(field.role ?? ''))) {
             result.status[field.id] = null;
           }
           result.values[field.id] = rawVal;

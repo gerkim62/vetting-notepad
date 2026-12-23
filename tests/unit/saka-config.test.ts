@@ -231,14 +231,23 @@ describe('SAKA Vetting Configuration', () => {
       'sw_call_30d',
       'sw_call_roam',
       'sw_call_2swaps',
-      'sw_call_agent'
+      'sw_call_fraud',
+      'sw_call_not_saf'
     ]);
 
     const msisdnPrechecks = swap.optional.filter(f => f.compactChip && f.attachTo === 'sw_msisdn');
     expect(msisdnPrechecks.map(f => f.id)).toEqual([
+      'swap_pooled',
       'swap_whitelist',
       'swap_golden',
-      'swap_outbound'
+      'swap_outbound',
+      'swap_aon_2d',
+      'swap_high_alert',
+      'swap_roam',
+      'swap_diverts',
+      'swap_failed_twice',
+      'swap_consent',
+      'swap_fraud_loc'
     ]);
 
     // Verify all policy pre-checks have violationAdvice

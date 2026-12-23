@@ -1,51 +1,37 @@
-/**
- * Rich Text Notepad Controller with Direct Quill.js Integration
- * Supports ultra-compact 200px formatting toolbar and dual HTML/plain-text clipboard write.
- */
+/** The text of a note: Quill, with our own buttons, and copying as both HTML and plain text. */
 
-import { marked } from 'marked';
-import DOMPurify from 'dompurify';
 import Quill from 'quill';
-import 'quill/dist/quill.snow.css';
+import 'quill/dist/quill.core.css';
 import { logger } from './logger.js';
 
-export interface NoteStats {
-  chars: number;
-  words: number;
-}
-
-export interface NoteChangeData {
-  html: string;
-  text: string;
-  chars: number;
-  words: number;
-}
+export type NoteFormat = 'bold' | 'italic' | 'underline' | 'bullet' | 'ordered';
 
 export interface RichNotepadOptions {
   mountElement: HTMLElement;
-  initialContent?: string;
-  onChange?: (data: NoteChangeData) => void;
-  QuillClass?: typeof Quill;
+  /** Buttons with `data-format`. The ones that apply where the cursor is are pressed. */
+  buttons: HTMLElement;
+  /** Only for changes by the agent, not for `setContent`. */
+  onChange: (data: { html: string; text: string }) => void;
 }
 
-export function calculateNoteStats(text?: string | null): NoteStats {
-  if (!text || typeof text !== 'string') {
-    return { chars: 0, words: 0 };
+/** Quill keeps bullets in a numbered list with a mark of its own. Other programs need real ones. */
+export function htmlForCopy(html: string): string {
+  const body = new DOMParser().parseFromString(html, 'text/html').body;
+  for (const mark of body.querySelectorAll('.ql-ui')) mark.remove();
+  for (const list of body.querySelectorAll('ol')) {
+    let part: Element | undefined;
+    for (const item of [...list.children]) {
+      const tag = item.getAttribute('data-list') === 'bullet' ? 'UL' : 'OL';
+      if (!part || part.tagName !== tag) {
+        part = document.createElement(tag);
+        list.before(part);
+      }
+      item.removeAttribute('data-list');
+      part.append(item);
+    }
+    list.remove();
   }
-  const clean = text.trim();
-  if (!clean) {
-    return { chars: 0, words: 0 };
-  }
-  const chars = clean.length;
-  const words = clean.split(/\s+/).filter(Boolean).length;
-  return { chars, words };
-}
-
-export function formatNoteDualCopy(html?: string | null, plainText?: string | null): { html: string; text: string } {
-  return {
-    html: html ?? '',
-    text: plainText ?? ''
-  };
+  return body.innerHTML;
 }
 
 export async function writeDualClipboard(html?: string | null, plainText?: string | null): Promise<boolean> {
@@ -82,136 +68,70 @@ export async function writeDualClipboard(html?: string | null, plainText?: strin
   return false;
 }
 
-export function isMarkdownText(text?: string | null): boolean {
-  if (!text || typeof text !== 'string') return false;
-  return /(?:^#{1,6}\s+|^\s*[*-]\s+|^\s*\d+\.\s+|\*\*.*?\*\*|\*.*?\*|`.*?`|^>\s+|^-{3,})/m.test(text);
-}
-
-export function markdownToHtml(md?: string | null): string {
-  if (!md || typeof md !== 'string') return '';
-  const parsed = marked.parse(md, { gfm: true, breaks: true });
-  const rawHtml = typeof parsed === 'string' ? parsed : '';
-  if (DOMPurify?.sanitize) {
-    return DOMPurify.sanitize(rawHtml);
-  }
-  return rawHtml;
-}
+const isFormat = (x: string | undefined): x is NoteFormat => !!x && ['bold', 'italic', 'underline', 'bullet', 'ordered'].includes(x);
 
 export class RichNotepad {
-  mountElement: HTMLElement;
-  onChange: (data: NoteChangeData) => void;
-  quill: Quill | null = null;
-  fallbackTextarea: HTMLTextAreaElement | null = null;
+  private readonly quill: Quill;
 
-  constructor(options: RichNotepadOptions) {
-    this.mountElement = options.mountElement;
-    this.onChange = options.onChange ?? (() => {});
-    const QuillClass = options.QuillClass ?? Quill;
+  constructor(private readonly options: RichNotepadOptions) {
+    const { mountElement, buttons, onChange } = options;
+    this.quill = new Quill(mountElement, { placeholder: 'Write a note', modules: { toolbar: false } });
+    // Before Quill's own listener, which would keep the formatting of what is pasted.
+    mountElement.addEventListener('paste', e => this.pastePlain(e), true);
+    // Keeps the selection in the text.
+    buttons.addEventListener('mousedown', e => e.preventDefault());
+    buttons.addEventListener('click', e => {
+      const format = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-format]')?.dataset.format : undefined;
+      if (isFormat(format)) this.toggle(format);
+    });
+    this.quill.on('editor-change', () => this.showFormats());
+    this.quill.on('text-change', () => onChange({ html: this.quill.root.innerHTML, text: this.quill.getText().trim() }));
+  }
 
-    if (QuillClass && this.mountElement) {
-      try {
-        this.quill = new QuillClass(this.mountElement, {
-          theme: 'snow',
-          placeholder: 'Start typing notes...',
-          modules: {
-            toolbar: [
-              ['bold', 'italic', 'underline'],
-              [{ list: 'bullet' }, { list: 'ordered' }],
-              ['clean']
-            ]
-          }
-        });
-
-        if (options.initialContent) {
-          this.setContent(options.initialContent);
-        }
-
-        if (this.quill.root) {
-          this.quill.root.addEventListener('paste', (e: ClipboardEvent) => {
-            const clipboardData = e.clipboardData;
-            if (!clipboardData) return;
-            const plain = clipboardData.getData('text/plain');
-            const html = clipboardData.getData('text/html');
-            if (plain && !html && isMarkdownText(plain) && this.quill) {
-              e.preventDefault();
-              const converted = markdownToHtml(plain);
-              const selection = this.quill.getSelection() ?? { index: Math.max(0, this.quill.getLength() - 1), length: 0 };
-              this.quill.clipboard.dangerouslyPasteHTML(selection.index, converted);
-            }
-          });
-        }
-
-        this.quill.on('text-change', () => {
-          const text = this.getText();
-          const html = this.getHTML();
-          const stats = calculateNoteStats(text);
-          this.onChange({ html, text, chars: stats.chars, words: stats.words });
-        });
-      } catch (err) {
-        logger.captureError('notepad', err, { action: 'initEditorQuill' });
-        this.initFallback(options.initialContent);
-      }
+  /** Shows another note. This is not a change, and Undo never reaches back to the note before it. */
+  setContent(html: string, text: string): void {
+    if (html) {
+      this.quill.root.innerHTML = html;
+      this.quill.update('silent');
     } else {
-      this.initFallback(options.initialContent);
+      this.quill.setText(text, 'silent');
     }
+    this.quill.history.clear();
+    this.quill.root.scrollTop = 0;
+    this.showFormats();
   }
 
-  initFallback(initialContent = ''): void {
-    if (!this.mountElement) return;
-    this.mountElement.innerHTML = '';
-    const tx = document.createElement('textarea');
-    tx.className = 'note-body-textarea';
-    tx.placeholder = 'Start typing notes...';
-    tx.value = initialContent || '';
-    this.mountElement.appendChild(tx);
-    this.fallbackTextarea = tx;
-
-    tx.addEventListener('input', () => {
-      const text = tx.value;
-      const stats = calculateNoteStats(text);
-      this.onChange({ html: `<p>${this.escapeHtml(text)}</p>`, text, chars: stats.chars, words: stats.words });
-    });
-  }
-
-  setContent(content?: string | null): void {
-    if (this.quill) {
-      if (typeof content === 'string' && (content.startsWith('<') || content.includes('</'))) {
-        this.quill.root.innerHTML = content;
-      } else {
-        this.quill.setText(content || '');
-      }
-    } else if (this.fallbackTextarea) {
-      this.fallbackTextarea.value = content || '';
-    }
-  }
-
-  getText(): string {
-    if (this.quill) {
-      return this.quill.getText().trim();
-    }
-    return this.fallbackTextarea ? this.fallbackTextarea.value.trim() : '';
-  }
-
-  getHTML(): string {
-    if (this.quill) {
-      return this.quill.root.innerHTML;
-    }
-    const val = this.fallbackTextarea ? this.fallbackTextarea.value : '';
-    return `<p>${this.escapeHtml(val)}</p>`;
-  }
-
+  /** Puts the cursor at the end. */
   focus(): void {
-    if (this.quill) {
-      this.quill.focus();
-    } else if (this.fallbackTextarea) {
-      this.fallbackTextarea.focus();
+    this.quill.focus({ preventScroll: true });
+    this.quill.setSelection(this.quill.getLength() - 1, 0);
+  }
+
+  private toggle(format: NoteFormat): void {
+    this.quill.focus();
+    const now = this.quill.getFormat();
+    if (format === 'bullet' || format === 'ordered') this.quill.format('list', now.list === format ? false : format, 'user');
+    else this.quill.format(format, !now[format], 'user');
+    this.showFormats();
+  }
+
+  private showFormats(): void {
+    const range = this.quill.getSelection();
+    const now = range ? this.quill.getFormat(range) : {};
+    for (const button of this.options.buttons.querySelectorAll<HTMLElement>('[data-format]')) {
+      const { format } = button.dataset;
+      button.setAttribute('aria-pressed', String(isFormat(format) && (now.list === format || now[format] === true)));
     }
   }
 
-  escapeHtml(s: string): string {
-    return String(s || '').replace(/[&<>"']/g, c => {
-      const map: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-      return map[c] ?? c;
-    });
+  private pastePlain(e: ClipboardEvent): void {
+    e.preventDefault();
+    e.stopPropagation();
+    const text = (e.clipboardData?.getData('text/plain') ?? '').replace(/\r\n?/g, '\n');
+    const range = this.quill.getSelection(true);
+    if (!text || !range) return;
+    if (range.length) this.quill.deleteText(range.index, range.length, 'user');
+    this.quill.insertText(range.index, text, 'user');
+    this.quill.setSelection(range.index + text.length, 0, 'user');
   }
 }

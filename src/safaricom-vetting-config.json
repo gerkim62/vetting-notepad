@@ -7,10 +7,12 @@
     "theme": "dark",
     "autoClear": 0
   },
+  "typeOrderSince": 22,
   "types": [
     {
       "id": "swap",
       "name": "SIM Swap",
+      "reasonOrderSince": 22,
       "article": "SSCB-0006",
       "minSecondary": 2,
       "required": [
@@ -20,14 +22,18 @@
           "len": 10,
           "mpesaTxn": "msisdn",
           "info": "[SAKA SCEK-0002 / SSCB-0006]\nCalling number must be active on IN-Data. Maximum 2 swap requests per 24 hours.",
-          "role": "identifier"
+          "role": "identifier",
+          "phone": true,
+          "caller": true,
+          "short": "Calling No"
         },
         {
           "id": "sw_msisdn",
           "label": "Line to Swap",
           "len": 10,
           "info": "[SAKA SSCB-0006]\nMust be active on CBS, not pooled/deleted, not self-whitelisted (*100*100#). Line must be off or verified.",
-          "role": "identifier"
+          "role": "identifier",
+          "phone": true
         },
         {
           "id": "sw_name",
@@ -36,7 +42,9 @@
           "info": "[SAKA VMDA-0001]\nFull names as registered on View 360. Must completely match registration.",
           "v360": "fullName",
           "mpesaTxn": "customerName",
-          "role": "primary"
+          "role": "primary",
+          "kind": "name",
+          "short": "Name"
         },
         {
           "id": "sw_idnum",
@@ -44,7 +52,12 @@
           "len": 8,
           "info": "[SAKA VMDA-0001]\nOriginal registered document number. Leading zeros do not invalidate ID.",
           "v360": "idNumber",
-          "role": "primary"
+          "role": "primary",
+          "lenAlt": [
+            7
+          ],
+          "kind": "id",
+          "short": "ID"
         },
         {
           "id": "sw_yob",
@@ -52,7 +65,9 @@
           "len": 4,
           "info": "[SAKA VMDA-0001]\nYear of birth as per View 360 & Siebel records.",
           "v360": "yob",
-          "role": "primary"
+          "role": "primary",
+          "kind": "year",
+          "short": "YOB"
         },
         {
           "id": "sw_simex",
@@ -61,10 +76,65 @@
           "defaultValue": "89254021",
           "omitDefault": true,
           "info": "[SAKA SSCB-0006]\n20-digit serial number from replacement SIM card retailing at KES 100.",
-          "role": "identifier"
+          "role": "identifier",
+          "kind": "serial",
+          "short": "New SIMEX"
         }
       ],
       "optional": [
+        {
+          "id": "sw_airtime_bal",
+          "label": "Airtime Balance",
+          "len": 0,
+          "info": "[SAKA VMDA-0001]\nCurrent airtime balance on CBS IN-Data.",
+          "role": "secondary",
+          "kind": "money",
+          "short": "Airtime"
+        },
+        {
+          "id": "sw_mpesa_bal",
+          "label": "M-PESA Balance",
+          "was": ["M-PESA Balance // SAKA Margins"],
+          "len": 0,
+          "info": "[SAKA VMDA-0001]\nAllowed margins:\n• 1 – 100: ±10\n• 101 – 1,000: ±50\n• 1,001 – 10,000: ±100\n• > 10,001: ±10%",
+          "role": "secondary",
+          "v360": "mpesaBalance",
+          "kind": "money",
+          "short": "M-PESA Bal"
+        },
+        {
+          "id": "sw_fuliza_limit",
+          "label": "Fuliza Limit",
+          "was": ["Fuliza Limit // SAKA CBS"],
+          "len": 0,
+          "info": "[SAKA VMDA-0001]\nAccurate Fuliza overdraft limit required. Do NOT use if customer has not opted in.",
+          "role": "secondary",
+          "v360": "fulizaLimit",
+          "kind": "money",
+          "short": "Fuliza"
+        },
+        {
+          "id": "sw_mshwari_limit",
+          "label": "M-Shwari Limit",
+          "was": ["M-Shwari Limit // SAKA CBS"],
+          "len": 0,
+          "info": "[SAKA VMDA-0001]\nAccurate M-Shwari loan limit required. Do NOT use if customer has not opted in.",
+          "role": "secondary",
+          "v360": "mshwariLimit",
+          "kind": "money",
+          "short": "M-Shwari"
+        },
+        {
+          "id": "sw_kcb_limit",
+          "label": "KCB M-PESA Limit",
+          "was": ["KCB M-PESA Limit // SAKA CBS"],
+          "len": 0,
+          "info": "[SAKA VMDA-0001]\nAccurate KCB M-PESA loan limit required. Do NOT use if customer has not opted in.",
+          "role": "secondary",
+          "v360": "kcbLimit",
+          "kind": "money",
+          "short": "KCB"
+        },
         {
           "id": "sw_fdn1",
           "label": "FDN 1 // 2x in 3 mos",
@@ -72,7 +142,9 @@
           "group": "fdn",
           "groupLabel": "FDN 1 & 2",
           "info": "[SAKA VMDA-0001]\nFrequently Dialled Number: Must be Mobile Originated (MO) call or SMS at least twice in the last 3 months. FDN 1 & 2 together count as 1 pass.",
-          "role": "secondary"
+          "role": "secondary",
+          "v360": "fdns",
+          "phone": true
         },
         {
           "id": "sw_fdn2",
@@ -81,21 +153,18 @@
           "group": "fdn",
           "groupLabel": "FDN 1 & 2",
           "info": "[SAKA VMDA-0001]\nSecond Frequently Dialled Number. Together with FDN 1 counts as 1 secondary pass.",
-          "role": "secondary"
+          "role": "secondary",
+          "v360": "fdns",
+          "phone": true
         },
         {
-          "id": "sw_mpesa_bal",
-          "label": "M-PESA Balance // SAKA Margins",
+          "id": "sw_regdate",
+          "label": "Registration Date // Month & Year",
           "len": 0,
-          "info": "[SAKA VMDA-0001]\nAllowed margins:\n• 1 – 100: ±10\n• 101 – 1,000: ±50\n• 1,001 – 10,000: ±100\n• > 10,001: ±10%",
-          "role": "secondary"
-        },
-        {
-          "id": "sw_airtime_bal",
-          "label": "Airtime Balance",
-          "len": 0,
-          "info": "[SAKA VMDA-0001]\nCurrent airtime balance on CBS IN-Data.",
-          "role": "secondary"
+          "info": "[SAKA VMDA-0001]\nMonth and Year of Line registration or M-PESA registration.",
+          "role": "secondary",
+          "v360": "lineRegDate|mpesaRegDate",
+          "short": "Reg Date"
         },
         {
           "id": "sw_mpesa_txn1",
@@ -118,60 +187,29 @@
           "role": "secondary"
         },
         {
-          "id": "sw_fuliza_limit",
-          "label": "Fuliza Limit // SAKA CBS",
+          "id": "sw_bundle",
+          "label": "Last Bundle Purchase",
           "len": 0,
-          "info": "[SAKA VMDA-0001]\nAccurate Fuliza overdraft limit required. Do NOT use if customer has not opted in.",
-          "role": "secondary"
-        },
-        {
-          "id": "sw_mshwari_limit",
-          "label": "M-Shwari Limit // SAKA CBS",
-          "len": 0,
-          "info": "[SAKA VMDA-0001]\nAccurate M-Shwari loan limit required. Do NOT use if customer has not opted in.",
-          "role": "secondary"
-        },
-        {
-          "id": "sw_kcb_limit",
-          "label": "KCB M-PESA Limit // SAKA CBS",
-          "len": 0,
-          "info": "[SAKA VMDA-0001]\nAccurate KCB M-PESA loan limit required. Do NOT use if customer has not opted in.",
-          "role": "secondary"
-        },
-        {
-          "id": "sw_storo",
-          "label": "Storo Target // Prepay CBS",
-          "len": 0,
-          "info": "[SAKA VMDA-0001]\nDaily Storo Bonus target amount for prepay subscribers.",
-          "role": "secondary"
+          "info": "[SAKA VMDA-0001]\nCustomer to provide bundle name or price purchased.",
+          "role": "secondary",
+          "short": "Last Bundle"
         },
         {
           "id": "sw_bundle_plan",
           "label": "Active Bundle Plan // Data / Voice",
           "len": 0,
           "info": "[SAKA VMDA-0001]\nCustomer active recurring or purchased bundle plan name / price.",
-          "role": "secondary"
+          "role": "secondary",
+          "v360": "bundles",
+          "short": "Bundle Plan"
         },
         {
-          "id": "sw_regdate",
-          "label": "Registration Date // Month & Year",
+          "id": "sw_storo",
+          "label": "Storo Target // Prepay CBS",
           "len": 0,
-          "info": "[SAKA VMDA-0001]\nMonth and Year of Line registration or M-PESA registration.",
-          "role": "secondary"
-        },
-        {
-          "id": "sw_bundle",
-          "label": "Last Bundle Purchase",
-          "len": 0,
-          "info": "[SAKA VMDA-0001]\nCustomer to provide bundle name or price purchased.",
-          "role": "secondary"
-        },
-        {
-          "id": "sw_altno",
-          "label": "Alternative Number",
-          "len": 10,
-          "info": "[SAKA SSCB-0006]\n10-digit alternative contact number.",
-          "role": "identifier"
+          "info": "[SAKA VMDA-0001]\nDaily Storo Bonus target amount for prepay subscribers.",
+          "role": "secondary",
+          "kind": "money"
         },
         {
           "id": "swap_apps_wiped",
@@ -186,489 +224,1153 @@
           "id": "sw_call_inactive",
           "label": "Not Active // IN-Data",
           "len": 0,
+          "tip": "Calling number not active on IN-Data, refer to RC.",
           "info": "[SAKA SCEK-0002 / SSCB-0006]\nCalling number must be active on IN-Data (Active or Expiry status). If terminated or inactive, decline swap.",
           "excludeFromCount": true,
           "itemType": "policy",
           "compactChip": true,
           "attachTo": "sw_callno",
           "violationAdvice": "Calling number is not active on IN-Data. Declined and referred customer to visit Retail Center.",
-          "role": "policy"
+          "role": "policy",
+          "noteText": "Declined, calling no. not active on IN data, visit RC"
         },
         {
           "id": "sw_call_72h",
           "label": "Swapped <72h // Calling Line",
           "len": 0,
+          "tip": "Calling number was swapped in last 72h, call from agent line or refer to RC. Ignore if it is an agent line.",
           "info": "[SAKA SSCB-0006 / SCEK-0002]\nIf calling number was swapped in last 72 hours (unless M-PESA agent line), decline swap and refer to retail or advise to call via an agent line for assistance.",
           "excludeFromCount": true,
           "itemType": "policy",
           "compactChip": true,
           "attachTo": "sw_callno",
           "violationAdvice": "Calling number swapped within last 72 hours. Declined swap; referred customer to Retail Center with original ID or to call via an authorized M-PESA agent line as per SAKA SSCB-0006.",
-          "role": "policy"
+          "role": "policy",
+          "noteText": "Declined, calling no. swapped <72h, call from agent"
         },
         {
           "id": "sw_call_30d",
-          "label": "Age <30d // Network Tenure",
+          "label": "AON <30d // Network Tenure",
           "len": 0,
+          "tip": "Calling number is under 30 days on network, call from agent line or refer to RC.",
           "info": "[SAKA SSCB-0006 / SCEK-0002]\nIf calling number has been on network for less than 30 days, decline swap and refer to Retail or nearest M-PESA agent to call via an agent line.",
           "excludeFromCount": true,
           "itemType": "policy",
           "compactChip": true,
           "attachTo": "sw_callno",
           "violationAdvice": "Calling number less than 30 days on network. Declined swap; referred customer to Retail Center or nearest M-PESA agent to call via an agent line as per SAKA SSCB-0006.",
-          "role": "policy"
+          "role": "policy",
+          "noteText": "Declined, calling no. AON <30d, call from agent",
+          "was": [
+            "Age <30d // Network Tenure"
+          ]
         },
         {
           "id": "sw_call_roam",
           "label": "Roaming // VLR ≠ 254",
           "len": 0,
+          "tip": "Calling number is roaming, customer to email customercare@safaricom.co.ke.",
           "info": "[SAKA SSCB-0006 / ROIE-0010]\nIf SAWA VLR does not start with 254, caller is roaming. Decline and advise to email customercare@safaricom.co.ke.",
           "excludeFromCount": true,
           "itemType": "policy",
           "compactChip": true,
           "attachTo": "sw_callno",
           "violationAdvice": "Calling number is roaming (VLR non-254). Referred customer to write to customercare@safaricom.co.ke as per roaming procedure.",
-          "role": "policy"
+          "role": "policy",
+          "noteText": "Declined, calling no. roaming, email customercare or advantage"
         },
         {
           "id": "sw_call_2swaps",
-          "label": ">2 Swaps/24h // Daily Limit",
+          "label": "2 Swaps/24h // Daily Limit",
           "len": 0,
-          "info": "[SAKA SSCB-0006 / SCEK-0002]\nCalling line is allowed a maximum of 2 SIM swap requests for other lines in 24 hours (unless verified M-PESA agent). Where exceeded, decline and refer to retail or advise them to call from an agent line.",
+          "tip": "Calling number already requested 2 swaps for other lines in 24h, call from agent line or refer to RC. Ignore if caller is an agent.",
+          "info": "[SAKA SSCB-0006 / SCEK-0002]\nCalling line is allowed a maximum of 2 SIM swap requests for other lines in 24 hours (unless verified M-PESA agent). Once it has 2, decline and refer to retail or advise them to call from an agent line.",
           "excludeFromCount": true,
           "itemType": "policy",
           "compactChip": true,
           "attachTo": "sw_callno",
-          "violationAdvice": "Calling number exceeded maximum of 2 SIM swap requests in 24 hours. Declined swap; referred to Retail Center or to call via an authorized M-PESA agent line as per SAKA SSCB-0006.",
-          "role": "policy"
+          "violationAdvice": "Calling number already has 2 SIM swap requests in 24 hours. Declined swap; referred to Retail Center or to call via an authorized M-PESA agent line as per SAKA SSCB-0006.",
+          "role": "policy",
+          "noteText": "Declined, calling no. 2 swaps/24h, call from agent",
+          "was": [
+            ">2 Swaps/24h // Daily Limit"
+          ],
+          "noteWas": [
+            "Declined, calling no. >2 swaps/24h, call from agent"
+          ]
         },
         {
-          "id": "sw_call_agent",
-          "label": "Agent Line // Verified Modifier",
-          "len": 0,
-          "info": "[SAKA SSCB-0006]\nIf caller is verified M-PESA Agent (Assistant ID, Agent No, ID match on G2 & Siebel), caller is exempt from <72h, <30d, and >2 swap limits.",
+          "id": "sw_call_fraud",
+          "label": "Fraud Location // HLR / WDE",
+          "role": "policy",
+          "itemType": "policy",
           "excludeFromCount": true,
-          "itemType": "action",
           "compactChip": true,
           "attachTo": "sw_callno",
-          "role": "action"
+          "tip": "Calling number in fraud location, bar it and refer to RC. Do not bar agent, SYJ or dealer lines.",
+          "info": "[SAKA FDCO-0004 / SSCB-0006 / SCEK-0002]\nCalling number is in a fraud location on HLR / WDE. Bar the line, but not agent, SYJ or dealer tariffs.",
+          "violationAdvice": "Calling number is in a fraud location. Line barred; referred customer to Retail Center.",
+          "noteText": "Declined, calling no. in fraud location, line barred, visit RC",
+          "since": 9
+        },
+        {
+          "id": "sw_call_not_saf",
+          "label": "Not Safaricom // Other Network",
+          "role": "policy",
+          "itemType": "policy",
+          "excludeFromCount": true,
+          "compactChip": true,
+          "attachTo": "sw_callno",
+          "tip": "Calling number is not Safaricom, refer to RC or M-PESA agent. If international, customer to email customercare@safaricom.co.ke.",
+          "info": "[SAKA SSCB-0006]\nOnly a Safaricom number can call in for a swap. International callers write to customercare@safaricom.co.ke or advantage@safaricom.co.ke.",
+          "violationAdvice": "Calling number is not a Safaricom line. Referred customer to the nearest shop or M-PESA agent.",
+          "noteText": "Declined, calling no. not Safaricom, visit RC or agent",
+          "since": 16
+        },
+        {
+          "id": "swap_pooled",
+          "label": "Pooled // CBS",
+          "role": "policy",
+          "itemType": "policy",
+          "excludeFromCount": true,
+          "compactChip": true,
+          "attachTo": "sw_msisdn",
+          "tip": "Line to swap is pooled or deleted, not active on CBS, refer to RC.",
+          "info": "[SAKA SSCB-0006]\nThe line to swap must be active on CBS. A pooled or deleted line shows an error there.",
+          "violationAdvice": "Line to swap is pooled, not active on CBS. Referred customer to Retail Center.",
+          "noteText": "Declined, line to swap pooled, visit RC",
+          "since": 21
         },
         {
           "id": "swap_whitelist",
           "label": "Whitelisted // *100*100#",
           "len": 0,
+          "tip": "Line to swap is whitelisted (*100*100#), refer to RC.",
           "info": "[SAKA SSCB-0006 / SSCB-0003]\nIf line is self-whitelisted (*100*100#), Contact Center cannot swap. Refer customer to Retail Center with original ID.",
           "excludeFromCount": true,
           "itemType": "policy",
           "compactChip": true,
           "attachTo": "sw_msisdn",
           "violationAdvice": "Line is self-whitelisted (*100*100#). Declined and referred customer to Retail Center with original ID.",
-          "role": "policy"
+          "role": "policy",
+          "noteText": "Declined, line to swap whitelisted, visit RC"
         },
         {
           "id": "swap_golden",
           "label": "Golden Number // Special",
           "len": 0,
+          "tip": "Line to swap is a Golden or Platinum number, refer to RC.",
           "info": "[SAKA SSCB-0006]\nGolden, Platinum, or Super Platinum special numbers cannot be swapped via Contact Center. Refer customer to Safaricom Retail Shop.",
           "excludeFromCount": true,
           "itemType": "policy",
           "compactChip": true,
           "attachTo": "sw_msisdn",
           "violationAdvice": "Line to swap is a Golden/Platinum special number. Declined and referred to Safaricom Retail Shop.",
-          "role": "policy"
+          "role": "policy",
+          "noteText": "Declined, line to swap is golden, visit RC"
         },
         {
           "id": "swap_outbound",
-          "label": "Outbound Unanswered // 2 Attempts",
+          "label": "No Answer // Outbound x2",
           "len": 0,
-          "info": "[SAKA SSCB-0006]\nOutbound call made to line to be swapped was unanswered after 2 attempts. Refer customer to Retail Center.",
+          "tip": "Outbound call made twice to line to swap, not picked, refer to RC. If unreachable, proceed with vetting.",
+          "info": "[SAKA SCEK-0002]\nOnly when the line to swap is ON and differs from the calling number: call it to confirm ownership and the swap request.\n• Unreachable: proceed with vetting.\n• Answered: confirm ownership and the request.\n• No answer: try once more, then refer to Retail Centre or Franchise.",
           "excludeFromCount": true,
           "itemType": "policy",
           "compactChip": true,
           "attachTo": "sw_msisdn",
           "violationAdvice": "Outbound call to line to be swapped was unanswered after 2 attempts. Declined and referred to Retail Center.",
-          "role": "policy"
+          "role": "policy",
+          "since": 4,
+          "noteText": "Declined, outbound unanswered x2, visit RC",
+          "was": [
+            "Outbound Unanswered // 2 Attempts"
+          ]
+        },
+        {
+          "id": "swap_aon_2d",
+          "label": "AON <2d // Network Tenure",
+          "role": "policy",
+          "itemType": "policy",
+          "excludeFromCount": true,
+          "compactChip": true,
+          "attachTo": "sw_msisdn",
+          "tip": "Line to swap is under 2 days on network, refer to RC.",
+          "info": "[SAKA SCEK-0002]\nThe line to swap has been on the network for less than 2 days.",
+          "violationAdvice": "Line to swap is less than 2 days on network. Referred customer to Retail Center.",
+          "noteText": "Declined, line to swap AON <2d, visit RC",
+          "since": 16
+        },
+        {
+          "id": "swap_high_alert",
+          "label": "High Alert // Line to Swap",
+          "role": "policy",
+          "itemType": "policy",
+          "excludeFromCount": true,
+          "compactChip": true,
+          "attachTo": "sw_msisdn",
+          "tip": "Line to swap is on high alert, refer to RC. If only the calling number is, proceed with swap.",
+          "info": "[SAKA SCEK-0002]\nThe line to swap is on high alert. If only the calling number or agent line is on high alert, carry on with the swap.",
+          "violationAdvice": "Line to swap is on high alert. Referred customer to Retail Center.",
+          "noteText": "Declined, line to swap on high alert, visit RC",
+          "since": 16
+        },
+        {
+          "id": "swap_roam",
+          "label": "Roaming // Line to Swap",
+          "role": "policy",
+          "itemType": "policy",
+          "excludeFromCount": true,
+          "compactChip": true,
+          "attachTo": "sw_msisdn",
+          "tip": "Line to swap is roaming, refer to RC or customer to email customercare@safaricom.co.ke.",
+          "info": "[SAKA SCEK-0002 / SSCB-0006 / ROIE-0010]\nThe line to swap is roaming: its VLR on SAWA does not start with 254. Refer to Retail, or the customer sends a written request by email.",
+          "violationAdvice": "Line to swap is roaming. Referred customer to Retail Center or to send a written request by email.",
+          "noteText": "Declined, line to swap roaming, visit RC or email customercare",
+          "since": 16
+        },
+        {
+          "id": "swap_diverts",
+          "label": "Barring/Divert // Consent Denied",
+          "role": "policy",
+          "itemType": "policy",
+          "excludeFromCount": true,
+          "compactChip": true,
+          "attachTo": "sw_msisdn",
+          "tip": "Line to swap has barring or diverts and customer refused to cancel them, refer to RC.",
+          "info": "[SAKA SSCB-0006]\nThe line has active call barring or diverts, and the customer did not agree to cancel them. Voicemail, Missed Call Alert and Caller Notify do not count.",
+          "violationAdvice": "Customer did not agree to cancel active barring or diverts. Advised on the risk and referred to Retail Center.",
+          "noteText": "Declined, refused to cancel barring/divert, visit RC",
+          "since": 16
+        },
+        {
+          "id": "swap_failed_twice",
+          "label": "Failed Twice // 3rd Call",
+          "role": "policy",
+          "itemType": "policy",
+          "excludeFromCount": true,
+          "compactChip": true,
+          "attachTo": "sw_msisdn",
+          "tip": "Customer failed vetting on 2 earlier calls, do not vet again, refer to RC.",
+          "info": "[SAKA SSCB-0006]\nThe customer already failed vetting on two calls. Do not vet a third time.",
+          "violationAdvice": "Customer failed vetting on two earlier calls. Not vetted again; referred to Retail Center with original ID.",
+          "noteText": "Declined, failed vetting twice before, visit RC",
+          "since": 16
+        },
+        {
+          "id": "swap_consent",
+          "label": "Consent Refused // Outbound",
+          "role": "policy",
+          "itemType": "policy",
+          "excludeFromCount": true,
+          "compactChip": true,
+          "attachTo": "sw_msisdn",
+          "tip": "Outbound call made to line to swap, owner picked and refused the swap, refer to RC.",
+          "info": "[SAKA SSCB-0006]\nThe owner answered the outbound call and did not agree to the swap.",
+          "violationAdvice": "Owner refused consent on the outbound call. Declined and referred customer to Retail Center.",
+          "noteText": "Declined, owner refused consent on outbound, visit RC",
+          "since": 9
+        },
+        {
+          "id": "swap_fraud_loc",
+          "label": "Fraud Location // Line to Swap",
+          "role": "policy",
+          "itemType": "policy",
+          "excludeFromCount": true,
+          "compactChip": true,
+          "attachTo": "sw_msisdn",
+          "tip": "Line to swap is in fraud location, refer to RC.",
+          "info": "[SAKA FDCO-0004 / SSCB-0006 / SCEK-0002]\nThe line to swap is in a fraud location on HLR / WDE.",
+          "violationAdvice": "Line to swap is in a fraud location. Declined and referred customer to Retail Center.",
+          "noteText": "Declined, line to swap in fraud location, visit RC",
+          "since": 9
         }
       ],
       "comments": [
         "Customer vetted on primary and secondary details. Line swapped successfully. Educated on M-PESA activation.",
         "Customer failed secondary vetting. Advised to confirm FDN 1 and FDN 2 and call back."
       ],
-      "outcomes": [
+      "copyTitle": "SIM Swap – Vetting",
+      "orderSince": 5,
+      "retired": [
+        {
+          "id": "sw_call_blank",
+          "since": 14
+        },
+        {
+          "id": "sw_altno",
+          "since": 6
+        },
+        {
+          "id": "sw_call_agent",
+          "since": 9
+        },
         {
           "id": "swap_done",
-          "label": "Swap Completed",
-          "line1Text": "Line swapped successfully",
-          "isDefault": true
+          "since": 9
         },
         {
           "id": "swap_advised",
-          "label": "Advised Only",
-          "line1Text": "Advised customer on replacement requirements; swap not executed"
+          "since": 9
         },
         {
           "id": "swap_referred",
-          "label": "Referred to Retail",
-          "line1Text": "Referred to Retail Centre with original ID"
+          "since": 9
         }
       ],
-      "copyTitle": "SIM Swap – Vetting"
+      "shortName": "Swap",
+      "passedNote": "swapped"
     },
     {
-      "id": "reversal",
-      "name": "M-PESA Reversal",
-      "article": "MRMM-0003 / LRIK-0002",
+      "id": "startkey",
+      "name": "M-PESA Start Key / Forgotten PIN",
+      "article": "SKKI-0001",
+      "minSecondary": 2,
       "required": [
         {
-          "id": "rev_callno",
-          "label": "Calling Number",
+          "id": "sk_callno",
+          "label": "Calling Number // Active IN",
           "len": 10,
           "mpesaTxn": "msisdn",
-          "info": "[SAKA MRMM-0003]\nMandatory calling number. If calling on behalf, capture caller number on interaction.",
-          "role": "identifier"
+          "info": "[SAKA SKKI-0001]\nMust be a Safaricom number active on IN-Data. Calling on behalf: CEE can only give Start Key DIY.",
+          "role": "identifier",
+          "phone": true,
+          "caller": true,
+          "short": "Calling No"
         },
         {
-          "id": "rev_tid",
-          "label": "Transaction ID",
+          "id": "sk_msisdn",
+          "label": "Affected M-PESA Line",
           "len": 10,
-          "mpesaTxn": "tid",
-          "info": "[SAKA MRMM-0003]\n10-character alphanumeric transaction reference (e.g. TGI7...).",
-          "role": "identifier"
+          "info": "[SAKA SKKI-0001]\nCustomer forgot M-PESA PIN and needs Start Key to reset.",
+          "role": "identifier",
+          "phone": true,
+          "short": "M-PESA Line"
         },
         {
-          "id": "rev_sender_msisdn",
-          "label": "Sender Number",
-          "len": 10,
-          "mpesaTxn": "msisdn",
-          "info": "[SAKA MRMM-0003]\nMSISDN of the person who initiated the transaction.",
-          "role": "identifier"
-        },
-        {
-          "id": "rev_sender_name",
-          "label": "Sender Name // 2 Names",
+          "id": "sk_name",
+          "label": "Full Names // View 360",
           "len": 0,
           "mpesaTxn": "customerName",
-          "info": "[SAKA MRMM-0003]\nConfirm ownership using Customer Name as per M-PESA G3. Accept if customer gives 2 correct names.",
-          "role": "primary"
+          "info": "[SAKA SKKI-0001]\nFull names as registered on View 360 & G3.",
+          "v360": "fullName",
+          "role": "primary",
+          "kind": "name",
+          "short": "Name"
         },
         {
-          "id": "rev_amount",
-          "label": "Amount",
-          "len": 0,
-          "mpesaTxn": "amount",
-          "info": "[SAKA MRMM-0003]\nExact amount sent in the transaction.",
-          "role": "identifier"
+          "id": "sk_idnum",
+          "label": "ID Number",
+          "len": 8,
+          "info": "[SAKA SKKI-0001]\nDocument number of registration.",
+          "v360": "idNumber",
+          "role": "primary",
+          "lenAlt": [
+            7
+          ],
+          "kind": "id",
+          "short": "ID"
         },
         {
-          "id": "rev_recipient",
-          "label": "Recipient Number / Till",
-          "len": 0,
-          "mpesaTxn": "recipient",
-          "info": "[SAKA MRMM-0003 / LBCF-0003]\nParty B phone number, Buy Goods Till number, or Pochi wallet.",
-          "role": "identifier"
-        },
-        {
-          "id": "rev_date_time",
-          "label": "Date & Time // <30 days",
-          "len": 0,
-          "mpesaTxn": "dateTime",
-          "info": "[SAKA MRMM-0003 / MALP-0001]\nTransaction must be within last 30 days for M-PESA P2P.",
-          "role": "identifier"
+          "id": "sk_yob",
+          "label": "Year of Birth",
+          "len": 4,
+          "info": "[SAKA VMDA-0001]\nYear of birth.",
+          "v360": "yob",
+          "role": "primary",
+          "kind": "year",
+          "short": "YOB"
         }
       ],
       "optional": [
         {
-          "id": "rev_call_inactive",
+          "id": "sk_call_on_behalf",
+          "label": "On Behalf // DIY Only",
+          "len": 0,
+          "tip": "Customer calling for someone else, give Start Key DIY only.",
+          "info": "[SAKA SKKI-0001]\nWhere customer is calling on behalf of the owner, CEE can only give Start Key DIY; cannot issue Start Key at Contact Center. Calling line must be in Active state.",
+          "excludeFromCount": true,
+          "itemType": "policy",
+          "compactChip": true,
+          "attachTo": "sk_callno",
+          "violationAdvice": "Calling on behalf. Advised customer on Start Key DIY for line owner as per SAKA SKKI-0001.",
+          "role": "policy",
+          "noteText": "DIY advised",
+          "was": [
+            "Calling on Behalf // DIY Only"
+          ]
+        },
+        {
+          "id": "sk_call_inactive",
           "label": "Not Active // IN-Data",
           "len": 0,
-          "info": "[SAKA MRMM-0003]\nCalling number must be active on IN-Data (Active or Expiry state). If inactive or terminated, decline reversal request.",
+          "tip": "Calling number not active on IN-Data, call from active line. If calling for own line, expiry status is fine.",
+          "info": "[SAKA SKKI-0001]\nCalling for self: assist if the line is Active, or on Suspend/Expiry because it was not topped up or used for a long time.\nCalling on behalf: assist only if the line is Active.\nPooled lines have their own checks.",
           "excludeFromCount": true,
           "itemType": "policy",
           "compactChip": true,
-          "attachTo": "rev_callno",
-          "violationAdvice": "Calling number is not active on IN-Data. Declined and advised customer to call back with an active line.",
-          "role": "policy"
+          "attachTo": "sk_callno",
+          "violationAdvice": "Calling number not active on IN-Data. Advised customer to call back with active line or visit Safaricom Shop with original ID.",
+          "role": "policy",
+          "since": 4,
+          "noteText": "Declined, calling no. not active on IN data, call from active line"
         },
         {
-          "id": "rev_call_roam",
-          "label": "Roaming // VLR ≠ 254",
+          "id": "sk_call_pooled_self",
+          "label": "Pooled // IN-Data",
           "len": 0,
-          "info": "[SAKA MRMM-0003 / ROIE-0010]\nIf SAWA VLR does not start with 254, caller is roaming. Decline and advise to email customercare@safaricom.co.ke.",
+          "tip": "Calling number is pooled, refer to RC to recreate the line.",
+          "info": "[SAKA SKKI-0001]\nCustomer calling for self from a pooled number: refer to a Safaricom Shop for line recreation.",
           "excludeFromCount": true,
           "itemType": "policy",
           "compactChip": true,
-          "attachTo": "rev_callno",
-          "violationAdvice": "Calling number is roaming (VLR non-254). Referred customer to write to customercare@safaricom.co.ke as per roaming procedure.",
-          "role": "policy"
+          "attachTo": "sk_callno",
+          "violationAdvice": "Calling number is pooled. Referred to Safaricom Shop for line recreation.",
+          "role": "policy",
+          "since": 4,
+          "noteText": "Declined, line pooled, visit RC",
+          "was": [
+            "Pooled // Own Line"
+          ]
         },
         {
-          "id": "rev_type",
-          "label": "Reversal Type",
-          "len": 0,
-          "mpesaTxn": "type",
-          "info": "[SAKA MRMM-0003]\nSpecify transaction type: P2P, LNM Till, or Pochi la Biashara.",
-          "role": "identifier"
+          "id": "sk_call_fraud",
+          "label": "Fraud Location // HLR / WDE",
+          "role": "policy",
+          "itemType": "policy",
+          "excludeFromCount": true,
+          "compactChip": true,
+          "attachTo": "sk_callno",
+          "tip": "Calling number in fraud location, bar it and refer to RC. Do not bar agent, SYJ or dealer lines.",
+          "info": "[SAKA FDCO-0004 / SSCB-0006 / SCEK-0002]\nCalling number is in a fraud location on HLR / WDE. Bar the line, but not agent, SYJ or dealer tariffs.",
+          "violationAdvice": "Calling number is in a fraud location. Line barred; referred customer to Retail Center.",
+          "noteText": "Declined, calling no. in fraud location, line barred, visit RC",
+          "since": 9
         },
         {
-          "id": "rev_sr_num",
-          "label": "SR Number // 72h SLA",
+          "id": "sk_rule_24h_txn",
+          "label": "24h Auth Txn // Retail if Yes",
           "len": 0,
-          "info": "[SAKA LBCF-0003 / LPPP-0014]\nService Request number if escalated to LNM/Admin team (72h SLA). Normal P2P SLA is 2 hours.",
-          "role": "identifier"
+          "tip": "Customer used their M-PESA PIN successfully in last 24h, refer to RC.",
+          "info": "[SAKA SKKI-0001]\nCRITICAL FRAUD CHECK: Check if customer had a positive PIN-authenticated transaction in last 24h (Send Money, Paybill, Airtime, Bal Check). If YES, REFER CUSTOMER TO RETAIL! Do not issue Start Key at Contact Center.",
+          "excludeFromCount": true,
+          "itemType": "policy",
+          "compactChip": true,
+          "attachTo": "sk_msisdn",
+          "violationAdvice": "Positive PIN txn in last 24h. Declined and referred to Retail Center for PIN reset as per fraud policy.",
+          "role": "policy",
+          "noteText": "Declined, 24h auth txn, visit RC"
+        },
+        {
+          "id": "sk_rule_24h_swap",
+          "label": "Swapped <24h // 24h Policy",
+          "len": 0,
+          "tip": "M-PESA line was swapped in last 24h, call after 24h or refer to RC.",
+          "info": "[SAKA SKKI-0001]\nIf SIM replacement was done within 24h, customer must wait until 24h elapses or visit shop. (Note: DIY PIN reset after SIM swap is available after 7 days, not 24h).",
+          "excludeFromCount": true,
+          "itemType": "policy",
+          "compactChip": true,
+          "attachTo": "sk_msisdn",
+          "violationAdvice": "SIM replacement within 24h. Customer advised to wait 24h or visit Retail (DIY PIN reset available after 7 days).",
+          "role": "policy",
+          "noteText": "Declined, M-PESA line swapped <24h, call after 24h",
+          "was": [
+            "24h Swap Check // 24h Policy"
+          ]
+        },
+        {
+          "id": "sk_airtime_bal",
+          "label": "Airtime Balance",
+          "len": 0,
+          "info": "[SAKA VMDA-0001]\nCurrent airtime balance.",
+          "role": "secondary",
+          "kind": "money",
+          "short": "Airtime"
+        },
+        {
+          "id": "sk_mpesa_bal",
+          "label": "M-PESA Balance",
+          "was": ["M-PESA Balance // SAKA Margins"],
+          "len": 0,
+          "info": "[SAKA VMDA-0001]\nAllowed margins:\n• 1 – 100: ±10\n• 101 – 1,000: ±50\n• 1,001 – 10,000: ±100\n• > 10,001: ±10%",
+          "role": "secondary",
+          "v360": "mpesaBalance",
+          "kind": "money",
+          "short": "M-PESA Bal"
+        },
+        {
+          "id": "sk_fuliza_limit",
+          "label": "Fuliza Limit",
+          "was": ["Fuliza Limit // SAKA CBS"],
+          "len": 0,
+          "info": "[SAKA VMDA-0001]\nAccurate Fuliza overdraft limit required. Do NOT use if customer has not opted in.",
+          "role": "secondary",
+          "v360": "fulizaLimit",
+          "kind": "money",
+          "short": "Fuliza"
+        },
+        {
+          "id": "sk_mshwari_limit",
+          "label": "M-Shwari Limit",
+          "was": ["M-Shwari Limit // SAKA CBS"],
+          "len": 0,
+          "info": "[SAKA VMDA-0001]\nAccurate M-Shwari loan limit required. Do NOT use if customer has not opted in.",
+          "role": "secondary",
+          "v360": "mshwariLimit",
+          "kind": "money",
+          "short": "M-Shwari"
+        },
+        {
+          "id": "sk_kcb_limit",
+          "label": "KCB M-PESA Limit",
+          "was": ["KCB M-PESA Limit // SAKA CBS"],
+          "len": 0,
+          "info": "[SAKA VMDA-0001]\nAccurate KCB M-PESA loan limit required. Do NOT use if customer has not opted in.",
+          "role": "secondary",
+          "v360": "kcbLimit",
+          "kind": "money",
+          "short": "KCB"
+        },
+        {
+          "id": "sk_fdn1",
+          "label": "FDN 1 // 2x in 3 mos",
+          "len": 10,
+          "group": "fdn",
+          "groupLabel": "FDN 1 & 2",
+          "info": "[SAKA VMDA-0001]\nFrequently Dialled Number: MO call/SMS 2x in last 3 months.",
+          "role": "secondary",
+          "v360": "fdns",
+          "phone": true
+        },
+        {
+          "id": "sk_fdn2",
+          "label": "FDN 2 // 2x in 3 mos",
+          "len": 10,
+          "group": "fdn",
+          "groupLabel": "FDN 1 & 2",
+          "info": "[SAKA VMDA-0001]\nSecond FDN.",
+          "role": "secondary",
+          "v360": "fdns",
+          "phone": true
+        },
+        {
+          "id": "sk_regdate",
+          "label": "Registration Date // Month & Year",
+          "len": 0,
+          "info": "[SAKA VMDA-0001]\nMonth and Year of M-PESA or line registration.",
+          "role": "secondary",
+          "v360": "lineRegDate|mpesaRegDate",
+          "short": "Reg Date"
+        },
+        {
+          "id": "sk_mpesa_txn1",
+          "label": "Self-Txn 1 // Last 30d",
+          "len": 0,
+          "mpesaTxn": "txn1",
+          "group": "self_txn",
+          "groupLabel": "Self-Txn 1 & 2",
+          "info": "[SAKA SKKI-0001 / VMDA-0001]\nSelf-initiated M-PESA transaction from customer account in last 30 days. Must provide Amount, Date/Time, and Recipient name. (2 txns count as 1 pass).",
+          "role": "secondary"
+        },
+        {
+          "id": "sk_mpesa_txn2",
+          "label": "Self-Txn 2 // Last 30d",
+          "len": 0,
+          "mpesaTxn": "txn2",
+          "group": "self_txn",
+          "groupLabel": "Self-Txn 1 & 2",
+          "info": "[SAKA SKKI-0001 / VMDA-0001]\nSecond self-initiated M-PESA transaction in last 30 days.",
+          "role": "secondary"
+        },
+        {
+          "id": "sk_bundle",
+          "label": "Last Bundle Purchase",
+          "len": 0,
+          "info": "[SAKA VMDA-0001]\nCustomer to provide bundle name or price purchased.",
+          "role": "secondary",
+          "since": 6,
+          "short": "Last Bundle"
+        },
+        {
+          "id": "sk_bundle_plan",
+          "label": "Active Bundle Plan // Data / Voice",
+          "len": 0,
+          "info": "[SAKA VMDA-0001]\nCustomer active recurring or purchased bundle plan name / price.",
+          "role": "secondary",
+          "v360": "bundles",
+          "short": "Bundle Plan"
+        },
+        {
+          "id": "sk_storo",
+          "label": "Storo Target // Prepay CBS",
+          "len": 0,
+          "info": "[SAKA VMDA-0001]\nDaily Storo Bonus target amount for prepay subscribers.",
+          "role": "secondary",
+          "kind": "money"
+        },
+        {
+          "id": "sk_sec_questions",
+          "label": "Security Questions Guided",
+          "len": 0,
+          "info": "[SAKA SKKI-0001]\nEducate customer to set security questions: *334# > My Account > M-PESA PIN Manager > Set Security Questions.",
+          "role": "action",
+          "excludeFromCount": true,
+          "itemType": "action",
+          "since": 4
         }
       ],
       "comments": [
-        "P2P reversal initiated on G3. Verified sender names and transaction within 30 days. Advised on 2h SLA.",
-        "Buy Goods / Till Reversal requested. Verified transaction details. Escalated to Merchant Support via SR (72h SLA).",
-        "Transaction older than 30 days. Advised customer to liaise directly with recipient or police.",
-        "Funds already utilized by recipient on M-PESA. Advised sender to liaise directly with recipient or report to police."
+        "Vetted on primary and secondary details. Start Key issued on G3. Educated on *334# PIN reset.",
+        "Positive authenticated PIN txn in last 24h. Referred customer to RC as per fraud policy.",
+        "SIM replacement done within 24h. Advised customer to call back after 24h or visit RC.",
+        "Educated customer on setting M-PESA security questions on *334# for future DIY PIN resets."
       ],
       "diyActions": [
         {
-          "id": "diy_hakikisha",
-          "label": "Hakikisha",
-          "adviceText": "Educated customer on Hakikisha verification"
+          "id": "diy_pin_manager_334",
+          "label": "DIY PIN Manager (*334#)",
+          "adviceText": "Educated on *334# M-PESA PIN Manager",
+          "smsId": "sms_pin_manager_334"
         },
         {
-          "id": "diy_reversal_456",
-          "label": "DIY Reversal (456)",
-          "adviceText": "Educated on DIY reversal 456",
-          "smsId": "sms_rev_456"
-        },
-        {
-          "id": "diy_till_rev_100",
-          "label": "DIY Till (*100#)",
-          "adviceText": "Educated on *100# Buy Goods self-service reversal",
-          "smsId": "sms_till_rev_100"
+          "id": "diy_pin_secondary_334",
+          "label": "PIN Reset (Secondary No.)",
+          "adviceText": "Educated on *334# M-PESA PIN reset via Secondary Number",
+          "smsId": "sms_pin_secondary_334",
+          "since": 4
         }
       ],
-      "copyTitle": "M-PESA Reversal – Vetting"
+      "copyTitle": "M-PESA Start Key – Vetting",
+      "orderSince": 5,
+      "shortName": "Start Key",
+      "passedNote": "issued",
+      "retired": [
+        {
+          "id": "sk_call_blank",
+          "since": 14
+        },
+        {
+          "id": "sk_call_pooled_behalf",
+          "since": 9
+        },
+        {
+          "id": "sk_issued",
+          "since": 9
+        },
+        {
+          "id": "sk_not_issued",
+          "since": 9
+        }
+      ],
+      "commentEdits": [
+        {
+          "from": "Positive authenticated PIN txn in last 24h. Referred customer to Retail Center as per fraud policy.",
+          "to": "Positive authenticated PIN txn in last 24h. Referred customer to RC as per fraud policy."
+        },
+        {
+          "from": "SIM replacement done within 24h. Advised customer to call back after 24h or visit shop.",
+          "to": "SIM replacement done within 24h. Advised customer to call back after 24h or visit RC."
+        }
+      ]
+    },
+    {
+      "id": "pooled",
+      "name": "Pooled Number",
+      "article": "SRFB-0005",
+      "required": [
+        {
+          "id": "pol_callno",
+          "label": "Calling Number",
+          "len": 10,
+          "info": "[SAKA SRFB-0005]\nCalling number of previous owner. Can perform max 2 recreations per 72h.",
+          "role": "identifier",
+          "phone": true,
+          "caller": true,
+          "short": "Calling No"
+        },
+        {
+          "id": "pol_msisdn",
+          "label": "Pooled Line Number",
+          "len": 10,
+          "info": "[SAKA SRFB-0005]\nIndividual normal line in pool. Golden / special lines must be referred to Retail.",
+          "role": "identifier",
+          "phone": true,
+          "short": "Pooled Line"
+        },
+        {
+          "id": "pol_name",
+          "label": "Full Names // View 360",
+          "len": 0,
+          "v360": "fullName",
+          "info": "[SAKA SRFB-0005]\nMandatory: Full names as registered on View 360. CEE can accept 2 correct names.",
+          "role": "primary",
+          "kind": "name",
+          "short": "Name"
+        },
+        {
+          "id": "pol_idnum",
+          "label": "ID Number",
+          "len": 8,
+          "v360": "idNumber",
+          "info": "[SAKA SRFB-0005]\nMandatory: ID document number of registered previous owner.",
+          "role": "primary",
+          "lenAlt": [
+            7
+          ],
+          "kind": "id",
+          "short": "ID"
+        },
+        {
+          "id": "pol_old_simex",
+          "label": "Old SIMEX Serial // Match CRM",
+          "len": 20,
+          "defaultValue": "89254021",
+          "omitDefault": true,
+          "info": "[SAKA SRFB-0005]\nMandatory: Old SIM card serial that was attached to line. Must match CRM. DO NOT recreate with different serial.",
+          "role": "identifier",
+          "kind": "serial",
+          "short": "Old SIMEX"
+        }
+      ],
+      "optional": [
+        {
+          "id": "pol_indata_check",
+          "label": "IN-Data Status // Pooled",
+          "len": 0,
+          "excludeFromCount": true,
+          "itemType": "action",
+          "info": "[SAKA SRFB-0005]\nConfirm line is on Pooled status on IN-Data (CRM). For deleted numbers, IN-Data returns error.",
+          "role": "action"
+        },
+        {
+          "id": "pol_rule_old_sim",
+          "label": "Old SIM Card Condition",
+          "len": 0,
+          "excludeFromCount": true,
+          "itemType": "policy",
+          "violationAdvice": "If SIM card is lost, damaged, or new SIMEX, do NOT recreate on call. Refer customer to Retail Shop with original ID.",
+          "info": "[SAKA SRFB-0005]\nIf customer has new SIMEX or SIM is lost/damaged, refer to Retail.",
+          "role": "policy",
+          "noteText": "Declined, SIM lost, damaged or new SIMEX, visit RC"
+        },
+        {
+          "id": "pol_rule_topup_7d",
+          "label": "Top Up Within 7 Days",
+          "len": 0,
+          "excludeFromCount": true,
+          "itemType": "policy",
+          "violationAdvice": "Advise customer to top up within 7 days. Recreated lines without top-up will be returned to pool status on Day 7.",
+          "info": "[SAKA SRFB-0005]\nCustomer must top up within 7 days to maintain the line.",
+          "role": "policy",
+          "noteText": "Advised to top up within 7 days, or line goes back to pool"
+        },
+        {
+          "id": "pol_sr_ticket",
+          "label": "SR Number // 72h SLA",
+          "len": 0,
+          "info": "[SAKA SRFB-0005]\nSR Cat: SIM Card Issues, Type: Number On Pool, Item: Number On Pool (72h SLA) if sync takes >10m.",
+          "role": "identifier",
+          "short": "SR No"
+        },
+        {
+          "id": "pol_altno",
+          "label": "Alternative Number",
+          "len": 10,
+          "info": "[SAKA SRFB-0005]\nReachable alternative contact number.",
+          "role": "identifier",
+          "phone": true,
+          "short": "Alt No"
+        }
+      ],
+      "comments": [
+        "Pooled line recreation vetted and processed on CRM with Old SIMEX serial. Advised customer to top up within 7 days.",
+        "Line status confirmed pooled on IN-Data. Backend sync pending; SR raised to Support (72h SLA).",
+        "Customer SIM card lost / damaged / new SIMEX. Advised to visit RC with original ID per SRFB-0005.",
+        "Special / Golden number requested. Advised that golden numbers are only recreated at RC."
+      ],
+      "copyTitle": "Pooled Number – Vetting",
+      "diyActions": [
+        {
+          "id": "diy_pooled_reactivation_100",
+          "label": "DIY Reactivation (*100# / *456#)",
+          "smsId": "sms_pooled_reactivation",
+          "adviceText": "Advised on *100# / *456# SIM card reactivation DIY"
+        }
+      ],
+      "shortName": "Pooled",
+      "commentEdits": [
+        {
+          "from": "Customer SIM card lost / damaged / new SIMEX. Advised to visit Retail Shop with original ID per SRFB-0005.",
+          "to": "Customer SIM card lost / damaged / new SIMEX. Advised to visit RC with original ID per SRFB-0005."
+        },
+        {
+          "from": "Special / Golden number requested. Advised that golden numbers are only recreated at Retail Centers.",
+          "to": "Special / Golden number requested. Advised that golden numbers are only recreated at RC."
+        }
+      ]
     },
     {
       "id": "paybill_reversal",
       "name": "Paybill Reversal",
       "article": "LPPP-0014 / LBCF-0003",
       "copyTitle": "Paybill Reversal – Vetting",
+      "contacts": {
+        "sms": "sms_paybill_rev",
+        "hint": "Paybill",
+        "name": "ORGANIZATION",
+        "phone": "PHONE",
+        "code": "TXN CODE"
+      },
       "minSecondary": 0,
-      "required": [
-        {
-          "id": "pbr_callno",
-          "label": "Calling Number",
-          "len": 10,
-          "mpesaTxn": "msisdn",
-          "info": "[SAKA LPPP-0014]\nCustomer calling number.",
-          "role": "identifier"
-        },
-        {
-          "id": "pbr_txnid",
-          "label": "Transaction ID",
-          "len": 10,
-          "mpesaTxn": "receiptNumber",
-          "info": "[SAKA LPPP-0014]\nOriginal 10-digit M-PESA receipt code.",
-          "role": "identifier"
-        },
-        {
-          "id": "pbr_senderno",
-          "label": "Sender Number",
-          "len": 10,
-          "info": "[SAKA LPPP-0014]\nNumber that paid the Paybill.",
-          "role": "identifier"
-        },
-        {
-          "id": "pbr_sendername",
-          "label": "Sender Name // 2 Names",
-          "len": 0,
-          "mpesaTxn": "customerName",
-          "info": "[SAKA LPPP-0014]\nCustomer registered names.",
-          "role": "primary"
-        },
-        {
-          "id": "pbr_amount",
-          "label": "Amount Paid",
-          "len": 0,
-          "mpesaTxn": "amount",
-          "info": "[SAKA LPPP-0014]\nAmount paid to Paybill.",
-          "role": "identifier"
-        },
-        {
-          "id": "pbr_paybillno",
-          "label": "Paybill / Business Number",
-          "len": 0,
-          "mpesaTxn": "otherParty",
-          "info": "[SAKA LPPP-0014]\nShortcode paid to.",
-          "role": "identifier"
-        },
-        {
-          "id": "pbr_orgname",
-          "label": "Organization Name",
-          "len": 0,
-          "mpesaTxn": "orgName",
-          "info": "[SAKA LPPP-0014]\nOfficial business/utility/institution name on G2.",
-          "role": "identifier"
-        },
-        {
-          "id": "pbr_wrongacc",
-          "label": "Wrong Account Number",
-          "len": 0,
-          "info": "[SAKA LPPP-0014]\nAccount number entered erroneously by customer.",
-          "role": "identifier"
-        },
-        {
-          "id": "pbr_correctacc",
-          "label": "Correct Account Number",
-          "len": 0,
-          "info": "[SAKA LPPP-0014]\nCustomer intended account number.",
-          "role": "identifier"
-        },
-        {
-          "id": "pbr_datetime",
-          "label": "Date & Time // <30 days",
-          "len": 0,
-          "mpesaTxn": "completionTime",
-          "info": "[SAKA LPPP-0014]\nDate and time of payment.",
-          "role": "identifier"
-        }
-      ],
-      "optional": [
-        {
-          "id": "pbr_merchantphone",
-          "label": "Merchant Contact Number",
-          "len": 10,
-          "info": "[SAKA LPPP-0014]\nMerchant official customer service phone.",
-          "role": "identifier"
-        },
-        {
-          "id": "pbr_srno",
-          "label": "SR Number // 72h SLA",
-          "len": 0,
-          "info": "[SAKA LPPP-0014]\nSR Cat: LNM PAYBILL, Type: Reversal (72h SLA). Raised if merchant unreachable or repeat caller.",
-          "role": "identifier"
-        }
-      ],
-      "diyActions": [
-        {
-          "id": "diy_paybill_merchant_sms",
-          "label": "Send Merchant Contacts",
-          "smsId": "sms_paybill_rev",
-          "adviceText": "Merchant contact details sent to customer via SMS",
-          "varMap": {
-            "ORGANIZATION": "pbr_orgname",
-            "PHONE": "pbr_merchantphone",
-            "TXN CODE": "pbr_txnid"
-          }
-        }
-      ],
-      "comments": [
-        "Customer provided transaction details. Merchant contact details issued via SMS per LPPP-0014. Advised customer to engage merchant.",
-        "Utility/Bank Paybill. Advised customer to engage organization directly for reversal/account correction.",
-        "SR raised to LNM Support for merchant consent follow-up (72h SLA)."
+      "required": [],
+      "optional": [],
+      "retired": [
+        { "id": "pbr_callno", "since": 12 },
+        { "id": "pbr_txnid", "since": 12 },
+        { "id": "pbr_senderno", "since": 12 },
+        { "id": "pbr_sendername", "since": 12 },
+        { "id": "pbr_amount", "since": 12 },
+        { "id": "pbr_paybillno", "since": 12 },
+        { "id": "pbr_orgname", "since": 12 },
+        { "id": "pbr_wrongacc", "since": 12 },
+        { "id": "pbr_correctacc", "since": 12 },
+        { "id": "pbr_datetime", "since": 12 },
+        { "id": "pbr_merchantphone", "since": 12 },
+        { "id": "pbr_srno", "since": 12 },
+        { "id": "diy_paybill_merchant_sms", "since": 12 }
       ]
     },
     {
-      "id": "airtime_reversal",
-      "name": "Airtime Reversal",
-      "article": "MALP-0001 / VTJN-0003",
-      "copyTitle": "Airtime Reversal – Vetting",
-      "minSecondary": 0,
+      "id": "pin_unlock",
+      "name": "M-PESA PIN Unlock (Locked PIN)",
+      "article": "SKKI-0001",
       "required": [
         {
-          "id": "atr_callno",
-          "label": "Calling Number",
+          "id": "pinu_callno",
+          "label": "Calling Number // Active IN",
           "len": 10,
-          "mpesaTxn": "msisdn",
-          "info": "[SAKA MALP-0001]\nNumber calling customer service.",
-          "role": "identifier"
+          "info": "[SAKA SKKI-0001]\nProceed only if calling number is a Safaricom number in Active or Expiry state on IN-Data.",
+          "role": "identifier",
+          "phone": true,
+          "caller": true,
+          "short": "Calling No"
         },
         {
-          "id": "atr_txnid",
-          "label": "Transaction ID",
+          "id": "pinu_msisdn",
+          "label": "Affected M-PESA Line",
           "len": 10,
-          "mpesaTxn": "receiptNumber",
-          "info": "[SAKA MALP-0001]\nM-PESA airtime purchase receipt code.",
-          "role": "identifier"
+          "info": "[SAKA SKKI-0001]\nM-PESA account locked due to wrong PIN attempts.",
+          "role": "identifier",
+          "phone": true,
+          "short": "M-PESA Line"
         },
         {
-          "id": "atr_buyerno",
-          "label": "Buyer / Sender Number",
-          "len": 10,
-          "info": "[SAKA MALP-0001]\nNumber that bought the airtime from M-PESA.",
-          "role": "identifier"
-        },
-        {
-          "id": "atr_buyername",
-          "label": "Buyer Full Name",
+          "id": "pinu_name",
+          "label": "Full Names // View 360",
           "len": 0,
-          "mpesaTxn": "customerName",
-          "info": "[SAKA MALP-0001]\nRegistered customer names on View 360.",
-          "role": "primary"
+          "info": "[SAKA SKKI-0001]\nFull names must tally on View 360 and M-PESA G3. If mismatch, refer to Retail.",
+          "v360": "fullName",
+          "role": "primary",
+          "kind": "name",
+          "short": "Name"
         },
         {
-          "id": "atr_amount",
-          "label": "Airtime Amount",
-          "len": 0,
-          "mpesaTxn": "amount",
-          "info": "[SAKA MALP-0001]\nAirtime value bought.",
-          "role": "identifier"
+          "id": "pinu_idnum",
+          "label": "ID Number",
+          "len": 8,
+          "info": "[SAKA SKKI-0001]\nDocument ID used to register M-PESA. If 7-digit ID, assist and advise how ID appears on G3.",
+          "v360": "idNumber",
+          "role": "primary",
+          "lenAlt": [
+            7
+          ],
+          "kind": "id",
+          "short": "ID"
         },
         {
-          "id": "atr_recipientno",
-          "label": "Recipient Mobile Number",
-          "len": 10,
-          "mpesaTxn": "otherParty",
-          "info": "[SAKA MALP-0001]\nNumber that received the airtime.",
-          "role": "identifier"
-        },
-        {
-          "id": "atr_inbalance",
-          "label": "Recipient Airtime Bal // IN-Data",
-          "len": 0,
-          "info": "[SAKA MALP-0001 / VTJN-0003]\nMandatory check on IN-Data: Recipient airtime balance must be equal or greater than amount to reverse.",
-          "role": "identifier"
-        },
-        {
-          "id": "atr_type",
-          "label": "Purchase Type",
-          "len": 0,
-          "info": "[SAKA MALP-0001]\nBought for Self (DIY 456) vs Bought for Other (Airtime Reversal Link).",
-          "role": "identifier"
-        },
-        {
-          "id": "atr_datetime",
-          "label": "Date & Time // <48 Hours",
-          "len": 0,
-          "mpesaTxn": "completionTime",
-          "info": "[SAKA MALP-0001]\nReversal claim must be made within 48 hours of purchase. Recipient must have unutilized balance >= purchase amount.",
-          "role": "identifier"
+          "id": "pinu_yob",
+          "label": "Year of Birth",
+          "len": 4,
+          "info": "[SAKA VMDA-0001]\nYear of birth.",
+          "v360": "yob",
+          "role": "primary",
+          "kind": "year",
+          "short": "YOB"
         }
       ],
       "optional": [
         {
-          "id": "atr_link_escalation",
-          "label": "Reversal Link Escalation",
+          "id": "pinu_call_inactive",
+          "label": "Not Active // IN-Data",
           "len": 0,
-          "info": "[SAKA MALP-0001]\nAirtime Reversal Link OM Public ID / Link submission status.",
-          "role": "secondary"
+          "tip": "Calling number not active on IN-Data, call from active line. Expiry status is fine.",
+          "info": "[SAKA SKKI-0001]\nProceed only if calling number is a Safaricom number in Active or Expiry state on IN-Data.",
+          "excludeFromCount": true,
+          "itemType": "policy",
+          "compactChip": true,
+          "attachTo": "pinu_callno",
+          "violationAdvice": "Calling number not active on IN-Data. Advice customer to call back with active Safaricom line.",
+          "role": "policy",
+          "noteText": "Declined, calling no. not active on IN data, call from active line"
         },
         {
-          "id": "atr_srno",
-          "label": "Escalation / Link / SR // 2h SLA",
+          "id": "pinu_g3_action",
+          "label": "Unlock Action // G3",
           "len": 0,
-          "info": "[SAKA MALP-0001]\nEscalated via Airtime Reversal Link or SR with 2h SLA (from 8am next day if after 8pm).",
-          "role": "identifier"
-        }
-      ],
-      "diyActions": [
-        {
-          "id": "diy_airtime_456",
-          "label": "DIY Reversal (456)",
-          "smsId": "sms_rev_456",
-          "adviceText": "Advised to forward airtime purchase SMS to 456 (if bought for self)"
+          "info": "[SAKA SKKI-0001]\nGo to Customer Info page on G3 > click \"Unlock PIN\" icon > enter reason & vetting details > submit & confirm. Advise customer to use correct PIN.",
+          "excludeFromCount": true,
+          "itemType": "action",
+          "role": "action"
         }
       ],
       "comments": [
-        "Airtime bought for self. Advised customer to forward M-PESA SMS to 456 for DIY reversal.",
-        "Airtime bought for other. Recipient airtime balance confirmed unutilized on IN-Data. Escalated via Airtime Reversal Link (2h SLA).",
-        "Reversal declined: Airtime balance partially/fully utilized on recipient line."
+        "Customer vetted on primary details. M-PESA PIN unlocked on G3. Guided on DIY *334# for self-service.",
+        "Account unlocked on G3. Advised customer to wait for SMS and use correct PIN to transact.",
+        "Customer failed primary vetting (Name/ID/YoB). Referred to RC with original ID."
+      ],
+      "diyActions": [
+        {
+          "id": "diy_pin_334",
+          "label": "DIY Unlock (*334#)",
+          "adviceText": "Educated on *334# self-service PIN unlock",
+          "smsId": "sms_pin_334"
+        }
+      ],
+      "copyTitle": "M-PESA PIN Unlock – Vetting",
+      "retired": [
+        {
+          "id": "pinu_altno",
+          "since": 6
+        }
+      ],
+      "shortName": "PIN Unlock",
+      "commentEdits": [
+        {
+          "from": "Customer failed primary vetting (Name/ID/YoB). Referred to Retail Centre / Care Desk with original ID.",
+          "to": "Customer failed primary vetting (Name/ID/YoB). Referred to RC with original ID."
+        }
+      ]
+    },
+    {
+      "id": "sim_upgrade",
+      "name": "SIM Upgrade",
+      "article": "VMDA-0001",
+      "required": [
+        {
+          "id": "upg_callno",
+          "label": "Calling Number",
+          "len": 10,
+          "info": "[SAKA VMDA-0001 / SCEK-0002]\nCustomer is calling directly from the active line being upgraded to 4G/5G. SAKA VMDA-0001: Basic Vetting only!",
+          "role": "identifier",
+          "phone": true,
+          "caller": true,
+          "short": "Calling No"
+        },
+        {
+          "id": "upg_name",
+          "label": "Full Names // View 360",
+          "len": 0,
+          "info": "[SAKA VMDA-0001]\nFull names as registered on View 360.",
+          "v360": "fullName",
+          "role": "primary",
+          "kind": "name",
+          "short": "Name"
+        },
+        {
+          "id": "upg_idnum",
+          "label": "ID Number",
+          "len": 8,
+          "info": "[SAKA VMDA-0001]\nRegistered document number.",
+          "v360": "idNumber",
+          "role": "primary",
+          "lenAlt": [
+            7
+          ],
+          "kind": "id",
+          "short": "ID"
+        },
+        {
+          "id": "upg_yob",
+          "label": "Year of Birth",
+          "len": 4,
+          "info": "[SAKA VMDA-0001]\nYear of birth.",
+          "v360": "yob",
+          "role": "primary",
+          "kind": "year",
+          "short": "YOB"
+        },
+        {
+          "id": "upg_simex",
+          "label": "New SIMEX Serial",
+          "len": 20,
+          "defaultValue": "89254021",
+          "omitDefault": true,
+          "info": "[SAKA SSCB-0006]\n20-digit serial number from the new 4G/5G upgrade SIM card.",
+          "role": "identifier",
+          "kind": "serial",
+          "short": "New SIMEX"
+        }
+      ],
+      "optional": [
+        {
+          "id": "upg_call_drop",
+          "label": "Call Drop Advised",
+          "len": 0,
+          "info": "[SAKA SSCB-0006]\nAdvise customer that the active call will drop immediately once the SIM upgrade order is submitted on View 360.",
+          "excludeFromCount": true,
+          "itemType": "action",
+          "role": "action"
+        },
+        {
+          "id": "upg_mpesa_reactivate",
+          "label": "M-PESA Activation Advised",
+          "len": 0,
+          "info": "[SAKA MABN-0001]\nAdvise customer on M-PESA activation process after inserting new SIM.",
+          "excludeFromCount": true,
+          "itemType": "action",
+          "role": "action"
+        }
+      ],
+      "comments": [
+        "SIM upgrade processed for active line. Customer advised on call drop and M-PESA reactivation.",
+        "Customer vetted for SIM upgrade (4G/5G). Order submitted on View 360 with new SIMEX serial."
+      ],
+      "copyTitle": "SIM Upgrade – Vetting",
+      "retired": [
+        {
+          "id": "upg_altno",
+          "since": 6
+        }
+      ],
+      "shortName": "Upgrade"
+    },
+    {
+      "id": "puk",
+      "name": "PUK Retrieval",
+      "article": "PUDA-0004",
+      "required": [
+        {
+          "id": "puk_callno",
+          "label": "Calling Number",
+          "len": 10,
+          "info": "[SAKA PUDA-0004]\nCalling number querying PUK.",
+          "role": "identifier",
+          "phone": true,
+          "caller": true,
+          "short": "Calling No"
+        },
+        {
+          "id": "puk_msisdn",
+          "label": "Line Needing PUK",
+          "len": 10,
+          "info": "[SAKA PUDA-0004]\nBlocked MSISDN requiring PUK1 or PUK2.",
+          "role": "identifier",
+          "phone": true,
+          "short": "PUK Line"
+        },
+        {
+          "id": "puk_name",
+          "label": "Full Names // View 360",
+          "len": 0,
+          "info": "[SAKA VMDA-0001]\nFull names as registered on View 360.",
+          "v360": "fullName",
+          "role": "primary",
+          "kind": "name",
+          "short": "Name"
+        },
+        {
+          "id": "puk_idnum",
+          "label": "ID Number",
+          "len": 8,
+          "info": "[SAKA VMDA-0001]\nOriginal registered document ID number.",
+          "v360": "idNumber",
+          "role": "primary",
+          "lenAlt": [
+            7
+          ],
+          "kind": "id",
+          "short": "ID"
+        },
+        {
+          "id": "puk_yob",
+          "label": "Year of Birth",
+          "len": 4,
+          "info": "[SAKA VMDA-0001]\nYear of birth.",
+          "v360": "yob",
+          "role": "primary",
+          "kind": "year",
+          "short": "YOB"
+        }
+      ],
+      "optional": [
+        {
+          "id": "puk_call_inactive",
+          "label": "Not Active // IN-Data",
+          "len": 0,
+          "tip": "Calling number not active on IN-Data, call from active line. Expiry status is fine.",
+          "info": "[SAKA PUDA-0004]\nCalling number must be a Safaricom number active on IN-Data (Active or Expiry state).",
+          "excludeFromCount": true,
+          "itemType": "policy",
+          "compactChip": true,
+          "attachTo": "puk_callno",
+          "violationAdvice": "Calling number is not active on IN-Data. Advised customer to call back with active Safaricom line.",
+          "role": "policy",
+          "noteText": "Declined, calling no. not active on IN data, call from active line"
+        },
+        {
+          "id": "puk_crm_sms",
+          "label": "PUK Sent via SMS // With consent",
+          "len": 0,
+          "info": "[SAKA PUDA-0004]\nCEE must send SMS with PUK to the calling number via CRM SMS tool at end of call after obtaining customer consent.",
+          "excludeFromCount": true,
+          "itemType": "action",
+          "role": "action"
+        },
+        {
+          "id": "puk_sim_serial",
+          "label": "SIM Serial Check",
+          "len": 0,
+          "info": "[SAKA PUDA-0004]\nRepeat caller check: If customer says PUK is not working, verify physical SIM serial against CRM. If mismatch, advise on SIM replacement.",
+          "excludeFromCount": true,
+          "itemType": "action",
+          "role": "action"
+        }
+      ],
+      "comments": [
+        "PUK issued after primary vetting. Sent PUK via CRM SMS with customer consent. Educated on DIY *100#.",
+        "Repeat caller for PUK not working. SIM serial verified on CRM. Advised customer to test on another handset or swap.",
+        "SIM damaged after 10 incorrect PUK attempts. Advised customer on SIM replacement at RC."
+      ],
+      "diyActions": [
+        {
+          "id": "diy_puk_100",
+          "label": "DIY PUK (*100# / *456#)",
+          "adviceText": "Educated on self-service PUK retrieval (*100# / *456#)",
+          "smsId": "sms_puk_100"
+        },
+        {
+          "id": "diy_puk_issuance",
+          "label": "Send PUK SMS",
+          "smsId": "sms_puk_issuance",
+          "adviceText": "PUK sent via SMS to calling number",
+          "varMap": {
+            "MSISDN": "puk_msisdn"
+          }
+        }
+      ],
+      "copyTitle": "PUK Retrieval – Vetting",
+      "retired": [
+        {
+          "id": "puk_altno",
+          "since": 6
+        }
+      ],
+      "shortName": "PUK",
+      "commentEdits": [
+        {
+          "from": "SIM damaged after 10 incorrect PUK attempts. Advised customer on SIM replacement at shop.",
+          "to": "SIM damaged after 10 incorrect PUK attempts. Advised customer on SIM replacement at RC."
+        }
       ]
     },
     {
@@ -681,14 +1383,18 @@
           "label": "Calling Number",
           "len": 10,
           "info": "[SAKA BADD-0003]\nCalling number must be captured on interactions.",
-          "role": "identifier"
+          "role": "identifier",
+          "phone": true,
+          "caller": true,
+          "short": "Calling No"
         },
         {
           "id": "bar_msisdn",
           "label": "Line to Bar",
           "len": 10,
           "info": "[SAKA BADD-0003]\nMobile number to be suspended/barred.",
-          "role": "identifier"
+          "role": "identifier",
+          "phone": true
         },
         {
           "id": "bar_reason",
@@ -703,7 +1409,9 @@
           "len": 0,
           "info": "[SAKA VMDA-0001]\nFull names as registered on View 360.",
           "v360": "fullName",
-          "role": "primary"
+          "role": "primary",
+          "kind": "name",
+          "short": "Name"
         },
         {
           "id": "bar_idnum",
@@ -711,7 +1419,12 @@
           "len": 8,
           "info": "[SAKA VMDA-0001]\nOriginal registered document number.",
           "v360": "idNumber",
-          "role": "primary"
+          "role": "primary",
+          "lenAlt": [
+            7
+          ],
+          "kind": "id",
+          "short": "ID"
         },
         {
           "id": "bar_yob",
@@ -719,7 +1432,9 @@
           "len": 4,
           "info": "[SAKA VMDA-0001]\nYear of birth of the registered owner.",
           "v360": "yob",
-          "role": "primary"
+          "role": "primary",
+          "kind": "year",
+          "short": "YOB"
         }
       ],
       "optional": [
@@ -758,13 +1473,6 @@
           "excludeFromCount": true,
           "itemType": "action",
           "role": "action"
-        },
-        {
-          "id": "bar_altno",
-          "label": "Alternative Number",
-          "len": 10,
-          "info": "[SAKA BADD-0003]\nAlternative reachable number.",
-          "role": "identifier"
         }
       ],
       "comments": [
@@ -772,7 +1480,14 @@
         "Phone reported stolen. Line barred, apps wiped, key comment added: \"Phone stolen, Refer to Retail for Unbarring\".",
         "Customer vetted on primary details. Temporary barring placed at customer request."
       ],
-      "copyTitle": "Line Barring (Owner Calling) – Vetting"
+      "copyTitle": "Line Barring (Owner Calling) – Vetting",
+      "retired": [
+        {
+          "id": "bar_altno",
+          "since": 6
+        }
+      ],
+      "shortName": "Barring"
     },
     {
       "id": "bar_thirdparty",
@@ -784,7 +1499,10 @@
           "label": "Calling Number",
           "len": 10,
           "info": "[SAKA IDPA-0001 / BADD-0003]\nCapture interaction on third-party number with action \"Calling on Customer Behalf\", and log second interaction on affected line.",
-          "role": "identifier"
+          "role": "identifier",
+          "phone": true,
+          "caller": true,
+          "short": "Calling No"
         },
         {
           "id": "bar3_caller_name",
@@ -799,14 +1517,20 @@
           "len": 8,
           "info": "[SAKA VMDA-0001]\nNational ID or passport number of the third party.",
           "v360": "idNumber",
-          "role": "primary"
+          "role": "primary",
+          "lenAlt": [
+            7
+          ],
+          "v360PasteOnly": true,
+          "kind": "id"
         },
         {
           "id": "bar3_msisdn",
           "label": "Line to Bar",
           "len": 10,
           "info": "[SAKA BADD-0003]\nMobile number of the lost/stolen line to be barred.",
-          "role": "identifier"
+          "role": "identifier",
+          "phone": true
         },
         {
           "id": "bar3_reason",
@@ -821,7 +1545,8 @@
           "len": 0,
           "info": "[SAKA VMDA-0001]\nRequest registered customer's 2 names (e.g. first and last name).",
           "v360": "fullName",
-          "role": "primary"
+          "role": "primary",
+          "kind": "name"
         },
         {
           "id": "bar3_owner_id",
@@ -829,7 +1554,11 @@
           "len": 8,
           "info": "[SAKA VMDA-0001]\nRegistered customer's ID number. (Note: Owner Year of Birth is NOT requested from 3rd party).",
           "v360": "idNumber",
-          "role": "primary"
+          "role": "primary",
+          "lenAlt": [
+            7
+          ],
+          "kind": "id"
         }
       ],
       "optional": [
@@ -873,794 +1602,499 @@
       "comments": [
         "Third party called to report lost phone. Captured caller details and vetted registered owner. Line barred, apps wiped.",
         "Third party reported stolen phone. Line barred, apps wiped, key comment updated: \"Phone stolen, Refer to Retail for Unbarring\".",
-        "Third party failed owner verification details. Barring declined; advised owner to call or visit shop."
+        "Third party failed owner verification details. Barring declined; advised owner to call or visit RC."
       ],
-      "copyTitle": "Line Barring (3rd Party Calling) – Vetting"
+      "copyTitle": "Line Barring (3rd Party Calling) – Vetting",
+      "shortName": "Barring (3rd party)",
+      "commentEdits": [
+        {
+          "from": "Third party failed owner verification details. Barring declined; advised owner to call or visit shop.",
+          "to": "Third party failed owner verification details. Barring declined; advised owner to call or visit RC."
+        }
+      ]
     },
     {
-      "id": "unbar",
-      "name": "Line Unbarring (Self Only)",
-      "article": "BADD-0003",
-      "minSecondary": 2,
-      "required": [
-        {
-          "id": "unb_callno",
-          "label": "Calling Number",
-          "len": 10,
-          "info": "[SAKA BADD-0003]\nCalling number must be active on IN-Data.",
-          "role": "identifier"
-        },
-        {
-          "id": "unb_msisdn",
-          "label": "Line to Unbar",
-          "len": 10,
-          "info": "[SAKA BADD-0003]\nLine to be resumed/unbarred. Self only! Third parties cannot unbar a line.",
-          "role": "identifier"
-        },
-        {
-          "id": "unb_name",
-          "label": "Full Names // View 360",
-          "len": 0,
-          "info": "[SAKA VMDA-0001]\nFull names as registered on View 360.",
-          "v360": "fullName",
-          "role": "primary"
-        },
-        {
-          "id": "unb_idnum",
-          "label": "ID Number",
-          "len": 8,
-          "info": "[SAKA VMDA-0001]\nOriginal registered document number.",
-          "v360": "idNumber",
-          "role": "primary"
-        },
-        {
-          "id": "unb_yob",
-          "label": "Year of Birth",
-          "len": 4,
-          "info": "[SAKA VMDA-0001]\nYear of birth of line owner.",
-          "v360": "yob",
-          "role": "primary"
-        }
-      ],
-      "optional": [
-        {
-          "id": "unb_call_inactive",
-          "label": "Not Active // IN-Data",
-          "len": 0,
-          "info": "[SAKA BADD-0003]\nCalling number must be active on IN-Data.",
-          "excludeFromCount": true,
-          "itemType": "policy",
-          "compactChip": true,
-          "attachTo": "unb_callno",
-          "violationAdvice": "Calling number not active on IN-Data. Customer advised to call back from an active line.",
-          "role": "policy"
-        },
-        {
-          "id": "unb_check_keycom",
-          "label": "Siebel Comments // Clean Tag",
-          "len": 0,
-          "info": "[SAKA BADD-0003]\nCRITICAL PRE-CHECK: Check Siebel key comments. If comment reads \"Phone stolen, Refer to Retail for Unbarring\", line can ONLY be unbarred at Retail. Do NOT unbar at Call Center!",
-          "excludeFromCount": true,
-          "itemType": "policy",
-          "compactChip": true,
-          "attachTo": "unb_msisdn",
-          "violationAdvice": "Siebel key comments indicate phone stolen. Line can ONLY be unbarred at Retail as per policy.",
-          "role": "policy"
-        },
-        {
-          "id": "unb_fdn1",
-          "label": "FDN 1 // 2x in 3 mos",
-          "len": 10,
-          "group": "fdn",
-          "groupLabel": "FDN 1 & 2",
-          "info": "[SAKA VMDA-0001]\nFrequently Dialled Number: MO call/SMS 2x in last 3 months.",
-          "role": "secondary"
-        },
-        {
-          "id": "unb_fdn2",
-          "label": "FDN 2 // 2x in 3 mos",
-          "len": 10,
-          "group": "fdn",
-          "groupLabel": "FDN 1 & 2",
-          "info": "[SAKA VMDA-0001]\nSecond FDN. FDN 1 & 2 together count as 1 pass.",
-          "role": "secondary"
-        },
-        {
-          "id": "unb_mpesa_bal",
-          "label": "M-PESA Balance // SAKA Margins",
-          "len": 0,
-          "info": "[SAKA VMDA-0001]\nAllowed margins:\n• 1 – 100: ±10\n• 101 – 1,000: ±50\n• 1,001 – 10,000: ±100\n• > 10,001: ±10%",
-          "role": "secondary"
-        },
-        {
-          "id": "unb_airtime_bal",
-          "label": "Airtime Balance",
-          "len": 0,
-          "info": "[SAKA VMDA-0001]\nAirtime balance on CBS IN-Data.",
-          "role": "secondary"
-        },
-        {
-          "id": "unb_mpesa_txn1",
-          "label": "Self-Txn 1 // Last 30d",
-          "len": 0,
-          "group": "self_txn",
-          "groupLabel": "Self-Txn 1 & 2",
-          "info": "[SAKA BADD-0003 / VMDA-0001]\nSelf-initiated M-PESA transaction from customer account in last 30 days. Must provide Amount, Date/Time, and Recipient name. (2 txns count as 1 pass).",
-          "role": "secondary"
-        },
-        {
-          "id": "unb_mpesa_txn2",
-          "label": "Self-Txn 2 // Last 30d",
-          "len": 0,
-          "group": "self_txn",
-          "groupLabel": "Self-Txn 1 & 2",
-          "info": "[SAKA BADD-0003 / VMDA-0001]\nSecond self-initiated M-PESA transaction in last 30 days.",
-          "role": "secondary"
-        },
-        {
-          "id": "unb_fuliza_limit",
-          "label": "Fuliza Limit // SAKA CBS",
-          "len": 0,
-          "info": "[SAKA VMDA-0001]\nAccurate Fuliza overdraft limit required. Do NOT use if customer has not opted in.",
-          "role": "secondary"
-        },
-        {
-          "id": "unb_mshwari_limit",
-          "label": "M-Shwari Limit // SAKA CBS",
-          "len": 0,
-          "info": "[SAKA VMDA-0001]\nAccurate M-Shwari loan limit required. Do NOT use if customer has not opted in.",
-          "role": "secondary"
-        },
-        {
-          "id": "unb_kcb_limit",
-          "label": "KCB M-PESA Limit // SAKA CBS",
-          "len": 0,
-          "info": "[SAKA VMDA-0001]\nAccurate KCB M-PESA loan limit required. Do NOT use if customer has not opted in.",
-          "role": "secondary"
-        },
-        {
-          "id": "unb_storo",
-          "label": "Storo Target // Prepay CBS",
-          "len": 0,
-          "info": "[SAKA VMDA-0001]\nDaily Storo Bonus target amount for prepay subscribers.",
-          "role": "secondary"
-        },
-        {
-          "id": "unb_bundle_plan",
-          "label": "Active Bundle Plan // Data / Voice",
-          "len": 0,
-          "info": "[SAKA VMDA-0001]\nCustomer active recurring or purchased bundle plan name / price.",
-          "role": "secondary"
-        },
-        {
-          "id": "unb_regdate",
-          "label": "Registration Date // Month & Year",
-          "len": 0,
-          "info": "[SAKA VMDA-0001]\nMonth and Year of registration.",
-          "role": "secondary"
-        },
-        {
-          "id": "unb_hlr_resume",
-          "label": "HLR & Siebel Resumed // PIN 0000",
-          "len": 0,
-          "info": "[SAKA BADD-0003]\nLine resumed on Siebel & HLR operator barring cleared. Advise customer on default barring PIN 0000.",
-          "excludeFromCount": true,
-          "itemType": "action",
-          "role": "action"
-        }
-      ],
-      "comments": [
-        "Vetted for line unbarring. Siebel checked (no fraud tag), line resumed and HLR cleared. Advised on PIN 0000.",
-        "Siebel key comment reads \"Phone stolen\". Advised customer line can only be unbarred at Retail with original ID.",
-        "Customer failed secondary vetting for unbarring. Advised to confirm 2 account details and call back."
-      ],
-      "copyTitle": "Line Unbarring (Self Only) – Vetting"
-    },
-    {
-      "id": "pin_unlock",
-      "name": "M-PESA PIN Unlock (Locked PIN)",
-      "article": "SKKI-0001",
-      "required": [
-        {
-          "id": "pinu_callno",
-          "label": "Calling Number // Active IN",
-          "len": 10,
-          "info": "[SAKA SKKI-0001]\nProceed only if calling number is a Safaricom number in Active or Expiry state on IN-Data.",
-          "role": "identifier"
-        },
-        {
-          "id": "pinu_msisdn",
-          "label": "Affected M-PESA Line",
-          "len": 10,
-          "info": "[SAKA SKKI-0001]\nM-PESA account locked due to wrong PIN attempts.",
-          "role": "identifier"
-        },
-        {
-          "id": "pinu_name",
-          "label": "Full Names // View 360",
-          "len": 0,
-          "info": "[SAKA SKKI-0001]\nFull names must tally on View 360 and M-PESA G3. If mismatch, refer to Retail.",
-          "v360": "fullName",
-          "role": "primary"
-        },
-        {
-          "id": "pinu_idnum",
-          "label": "ID Number",
-          "len": 8,
-          "info": "[SAKA SKKI-0001]\nDocument ID used to register M-PESA. If 7-digit ID, assist and advise how ID appears on G3.",
-          "v360": "idNumber",
-          "role": "primary"
-        },
-        {
-          "id": "pinu_yob",
-          "label": "Year of Birth",
-          "len": 4,
-          "info": "[SAKA VMDA-0001]\nYear of birth.",
-          "v360": "yob",
-          "role": "primary"
-        }
-      ],
-      "optional": [
-        {
-          "id": "pinu_call_inactive",
-          "label": "Not Active // IN-Data",
-          "len": 0,
-          "info": "[SAKA SKKI-0001]\nProceed only if calling number is a Safaricom number in Active or Expiry state on IN-Data.",
-          "excludeFromCount": true,
-          "itemType": "policy",
-          "compactChip": true,
-          "attachTo": "pinu_callno",
-          "violationAdvice": "Calling number not active on IN-Data. Advice customer to call back with active Safaricom line.",
-          "role": "policy"
-        },
-        {
-          "id": "pinu_g3_action",
-          "label": "Unlock Action // G3",
-          "len": 0,
-          "info": "[SAKA SKKI-0001]\nGo to Customer Info page on G3 > click \"Unlock PIN\" icon > enter reason & vetting details > submit & confirm. Advise customer to use correct PIN.",
-          "excludeFromCount": true,
-          "itemType": "action",
-          "role": "action"
-        },
-        {
-          "id": "pinu_altno",
-          "label": "Alternative Number",
-          "len": 10,
-          "info": "[SAKA SKKI-0001]\nAlternative reachable number.",
-          "role": "identifier"
-        }
-      ],
-      "comments": [
-        "Customer vetted on primary details. M-PESA PIN unlocked on G3. Guided on DIY *334# for self-service.",
-        "Account unlocked on G3. Advised customer to wait for SMS and use correct PIN to transact.",
-        "Customer failed primary vetting (Name/ID/YoB). Referred to Retail Centre / Care Desk with original ID."
-      ],
+      "id": "agent_reversal",
+      "name": "Agent Reversal",
+      "article": "DSMP-0008 / AMLF-0002",
+      "copyTitle": "Agent Reversal – Call Centre Vetting",
+      "minSecondary": 0,
       "diyActions": [
         {
-          "id": "diy_pin_334",
-          "label": "DIY Unlock (*334#)",
-          "adviceText": "Educated on *334# self-service PIN unlock",
-          "smsId": "sms_pin_334"
+          "id": "diy_agent_rev_2530",
+          "label": "DIY Reversal (2530)",
+          "smsId": "sms_agent_rev_2530",
+          "adviceText": "Advised on 2530 Self-Reversal"
         }
       ],
-      "copyTitle": "M-PESA PIN Unlock – Vetting"
-    },
-    {
-      "id": "startkey",
-      "name": "M-PESA Start Key / Forgotten PIN",
-      "article": "SKKI-0001",
-      "minSecondary": 2,
       "required": [
         {
-          "id": "sk_callno",
-          "label": "Calling Number // Active IN",
-          "len": 10,
-          "mpesaTxn": "msisdn",
-          "info": "[SAKA SKKI-0001]\nMust be a Safaricom number active on IN-Data. Calling on behalf: CEE can only give Start Key DIY.",
-          "role": "identifier"
-        },
-        {
-          "id": "sk_msisdn",
-          "label": "Affected M-PESA Line",
-          "len": 10,
-          "info": "[SAKA SKKI-0001]\nCustomer forgot M-PESA PIN and needs Start Key to reset.",
-          "role": "identifier"
-        },
-        {
-          "id": "sk_name",
-          "label": "Full Names // View 360",
-          "len": 0,
-          "mpesaTxn": "customerName",
-          "info": "[SAKA SKKI-0001]\nFull names as registered on View 360 & G3.",
-          "v360": "fullName",
-          "role": "primary"
-        },
-        {
-          "id": "sk_idnum",
-          "label": "ID Number",
-          "len": 8,
-          "info": "[SAKA SKKI-0001]\nDocument number of registration.",
-          "v360": "idNumber",
-          "role": "primary"
-        },
-        {
-          "id": "sk_yob",
-          "label": "Year of Birth",
-          "len": 4,
-          "info": "[SAKA VMDA-0001]\nYear of birth.",
-          "v360": "yob",
-          "role": "primary"
-        }
-      ],
-      "optional": [
-        {
-          "id": "sk_call_on_behalf",
-          "label": "Calling on Behalf // DIY Only",
-          "len": 0,
-          "info": "[SAKA SKKI-0001]\nWhere customer is calling on behalf of the owner, CEE can only give Start Key DIY; cannot issue Start Key at Contact Center. Calling line must be in Active state.",
-          "excludeFromCount": true,
-          "itemType": "policy",
-          "compactChip": true,
-          "attachTo": "sk_callno",
-          "violationAdvice": "Calling on behalf. Advised customer on Start Key DIY for line owner as per SAKA SKKI-0001.",
-          "role": "policy"
-        },
-        {
-          "id": "sk_call_inactive",
-          "label": "Not Active // IN-Data",
-          "len": 0,
-          "info": "[SAKA SKKI-0001]\nProceed only if calling number is a Safaricom number in Active or Expiry state on IN-Data. Calling on behalf: must be Active state.",
-          "excludeFromCount": true,
-          "itemType": "policy",
-          "compactChip": true,
-          "attachTo": "sk_callno",
-          "violationAdvice": "Calling number not active on IN-Data. Advised customer to call back with active line or visit Safaricom Shop with original ID.",
-          "role": "policy"
-        },
-        {
-          "id": "sk_rule_24h_txn",
-          "label": "24h Auth Txn // Retail if Yes",
-          "len": 0,
-          "info": "[SAKA SKKI-0001]\nCRITICAL FRAUD CHECK: Check if customer had a positive PIN-authenticated transaction in last 24h (Send Money, Paybill, Airtime, Bal Check). If YES, REFER CUSTOMER TO RETAIL! Do not issue Start Key at Contact Center.",
-          "excludeFromCount": true,
-          "itemType": "policy",
-          "compactChip": true,
-          "attachTo": "sk_callno",
-          "violationAdvice": "Positive PIN txn in last 24h. Declined and referred to Retail Center for PIN reset as per fraud policy.",
-          "role": "policy"
-        },
-        {
-          "id": "sk_rule_24h_swap",
-          "label": "24h Swap Check // 24h Policy",
-          "len": 0,
-          "info": "[SAKA SKKI-0001]\nIf SIM replacement was done within 24h, customer must wait until 24h elapses or visit shop. (Note: DIY PIN reset after SIM swap is available after 7 days, not 24h).",
-          "excludeFromCount": true,
-          "itemType": "policy",
-          "compactChip": true,
-          "attachTo": "sk_callno",
-          "violationAdvice": "SIM replacement within 24h. Customer advised to wait 24h or visit Retail (DIY PIN reset available after 7 days).",
-          "role": "policy"
-        },
-        {
-          "id": "sk_fdn1",
-          "label": "FDN 1 // 2x in 3 mos",
-          "len": 10,
-          "group": "fdn",
-          "groupLabel": "FDN 1 & 2",
-          "info": "[SAKA VMDA-0001]\nFrequently Dialled Number: MO call/SMS 2x in last 3 months.",
-          "role": "secondary"
-        },
-        {
-          "id": "sk_fdn2",
-          "label": "FDN 2 // 2x in 3 mos",
-          "len": 10,
-          "group": "fdn",
-          "groupLabel": "FDN 1 & 2",
-          "info": "[SAKA VMDA-0001]\nSecond FDN.",
-          "role": "secondary"
-        },
-        {
-          "id": "sk_mpesa_bal",
-          "label": "M-PESA Balance // SAKA Margins",
-          "len": 0,
-          "info": "[SAKA VMDA-0001]\nAllowed margins:\n• 1 – 100: ±10\n• 101 – 1,000: ±50\n• 1,001 – 10,000: ±100\n• > 10,001: ±10%",
-          "role": "secondary"
-        },
-        {
-          "id": "sk_airtime_bal",
-          "label": "Airtime Balance",
-          "len": 0,
-          "info": "[SAKA VMDA-0001]\nCurrent airtime balance.",
-          "role": "secondary"
-        },
-        {
-          "id": "sk_mpesa_txn1",
-          "label": "Self-Txn 1 // Last 30d",
-          "len": 0,
-          "mpesaTxn": "txn1",
-          "group": "self_txn",
-          "groupLabel": "Self-Txn 1 & 2",
-          "info": "[SAKA SKKI-0001 / VMDA-0001]\nSelf-initiated M-PESA transaction from customer account in last 30 days. Must provide Amount, Date/Time, and Recipient name. (2 txns count as 1 pass).",
-          "role": "secondary"
-        },
-        {
-          "id": "sk_mpesa_txn2",
-          "label": "Self-Txn 2 // Last 30d",
-          "len": 0,
-          "mpesaTxn": "txn2",
-          "group": "self_txn",
-          "groupLabel": "Self-Txn 1 & 2",
-          "info": "[SAKA SKKI-0001 / VMDA-0001]\nSecond self-initiated M-PESA transaction in last 30 days.",
-          "role": "secondary"
-        },
-        {
-          "id": "sk_fuliza_limit",
-          "label": "Fuliza Limit // SAKA CBS",
-          "len": 0,
-          "info": "[SAKA VMDA-0001]\nAccurate Fuliza overdraft limit required. Do NOT use if customer has not opted in.",
-          "role": "secondary"
-        },
-        {
-          "id": "sk_mshwari_limit",
-          "label": "M-Shwari Limit // SAKA CBS",
-          "len": 0,
-          "info": "[SAKA VMDA-0001]\nAccurate M-Shwari loan limit required. Do NOT use if customer has not opted in.",
-          "role": "secondary"
-        },
-        {
-          "id": "sk_kcb_limit",
-          "label": "KCB M-PESA Limit // SAKA CBS",
-          "len": 0,
-          "info": "[SAKA VMDA-0001]\nAccurate KCB M-PESA loan limit required. Do NOT use if customer has not opted in.",
-          "role": "secondary"
-        },
-        {
-          "id": "sk_storo",
-          "label": "Storo Target // Prepay CBS",
-          "len": 0,
-          "info": "[SAKA VMDA-0001]\nDaily Storo Bonus target amount for prepay subscribers.",
-          "role": "secondary"
-        },
-        {
-          "id": "sk_bundle_plan",
-          "label": "Active Bundle Plan // Data / Voice",
-          "len": 0,
-          "info": "[SAKA VMDA-0001]\nCustomer active recurring or purchased bundle plan name / price.",
-          "role": "secondary"
-        },
-        {
-          "id": "sk_regdate",
-          "label": "Registration Date // Month & Year",
-          "len": 0,
-          "info": "[SAKA VMDA-0001]\nMonth and Year of M-PESA or line registration.",
-          "role": "secondary"
-        },
-        {
-          "id": "sk_sec_questions",
-          "label": "Security Questions Guided",
-          "len": 0,
-          "info": "[SAKA SKKI-0001]\nEducate customer to set security questions: *334# > My Account > M-PESA PIN Manager > Set Security Questions.",
-          "role": "secondary"
-        }
-      ],
-      "comments": [
-        "Vetted on primary and secondary details. Start Key issued on G3. Educated on *334# PIN reset.",
-        "Positive authenticated PIN txn in last 24h. Referred customer to Retail Center as per fraud policy.",
-        "SIM replacement done within 24h. Advised customer to call back after 24h or visit shop.",
-        "Educated customer on setting M-PESA security questions on *334# for future DIY PIN resets."
-      ],
-      "diyActions": [
-        {
-          "id": "diy_pin_manager_334",
-          "label": "DIY PIN Manager (*334#)",
-          "adviceText": "Educated on *334# M-PESA PIN Manager",
-          "smsId": "sms_pin_manager_334"
-        }
-      ],
-      "outcomes": [
-        {
-          "id": "sk_issued",
-          "label": "Start Key Issued",
-          "line1Text": "Start Key issued",
-          "isDefault": true
-        },
-        {
-          "id": "sk_not_issued",
-          "label": "Start Key Not Issued",
-          "line1Text": "Start Key not issued"
-        }
-      ],
-      "copyTitle": "M-PESA Start Key – Vetting"
-    },
-    {
-      "id": "puk",
-      "name": "PUK Retrieval",
-      "article": "PUDA-0004",
-      "required": [
-        {
-          "id": "puk_callno",
+          "id": "ar_callno",
           "label": "Calling Number",
           "len": 10,
-          "info": "[SAKA PUDA-0004]\nCalling number querying PUK.",
-          "role": "identifier"
+          "info": "Number the agent is calling from.",
+          "role": "identifier",
+          "phone": true,
+          "notRequired": true,
+          "since": 8,
+          "caller": true,
+          "short": "Calling No"
         },
         {
-          "id": "puk_msisdn",
-          "label": "Line Needing PUK",
+          "id": "ar_agent_no",
+          "label": "Agent / Store / Till Number",
+          "len": 7,
+          "info": "[SAKA DSMP-0008 / AMLF-0002]\nAgent till number or store number initiating reversal.",
+          "role": "identifier",
+          "short": "Agent No"
+        },
+        {
+          "id": "ar_till_msisdn",
+          "label": "Till Mobile Number",
           "len": 10,
-          "info": "[SAKA PUDA-0004]\nBlocked MSISDN requiring PUK1 or PUK2.",
-          "role": "identifier"
+          "info": "[SAKA DSMP-0008]\nMSISDN attached to the agent till.",
+          "role": "identifier",
+          "phone": true,
+          "short": "Till Line"
         },
         {
-          "id": "puk_name",
-          "label": "Full Names // View 360",
+          "id": "ar_op_name",
+          "label": "Operator Full Name",
           "len": 0,
-          "info": "[SAKA VMDA-0001]\nFull names as registered on View 360.",
-          "v360": "fullName",
-          "role": "primary"
+          "info": "[SAKA DSMP-0008]\nFull name of operator/agent calling.",
+          "role": "primary",
+          "short": "Operator Name"
         },
         {
-          "id": "puk_idnum",
-          "label": "ID Number",
+          "id": "ar_op_natid",
+          "label": "Operator National ID",
           "len": 8,
-          "info": "[SAKA VMDA-0001]\nOriginal registered document ID number.",
-          "v360": "idNumber",
-          "role": "primary"
+          "info": "[SAKA DSMP-0008]\nNational ID of operator/agent calling.",
+          "role": "primary",
+          "lenAlt": [
+            7
+          ],
+          "kind": "id",
+          "short": "Operator Nat ID"
         },
         {
-          "id": "puk_yob",
-          "label": "Year of Birth",
-          "len": 4,
-          "info": "[SAKA VMDA-0001]\nYear of birth.",
-          "v360": "yob",
-          "role": "primary"
+          "id": "ar_txnid",
+          "label": "Transaction ID",
+          "len": 10,
+          "info": "[SAKA DSMP-0008 / AMLF-0002]\nOriginal transaction receipt code to be reversed.",
+          "role": "identifier",
+          "short": "TXN ID"
+        },
+        {
+          "id": "ar_amount",
+          "label": "Transaction Amount",
+          "len": 0,
+          "info": "[SAKA DSMP-0008]\nAmount of deposit/withdrawal to be reversed.",
+          "role": "identifier",
+          "kind": "money",
+          "short": "Amount"
+        },
+        {
+          "id": "ar_txntype",
+          "label": "Transaction Type",
+          "len": 0,
+          "info": "[SAKA DSMP-0008]\nCustomer Deposit, Customer Withdrawal, or Bamba Airtime.",
+          "role": "identifier",
+          "short": "TXN Type"
+        },
+        {
+          "id": "ar_customer_no",
+          "label": "Customer Mobile Number",
+          "len": 10,
+          "info": "[SAKA DSMP-0008]\nCustomer MSISDN who received wrong deposit or did wrong withdrawal.",
+          "role": "identifier",
+          "phone": true,
+          "short": "Customer No"
         }
       ],
       "optional": [
         {
-          "id": "puk_call_inactive",
-          "label": "Not Active // IN-Data",
+          "id": "ar_within_1hr",
+          "label": "Within 1 Hour Window",
           "len": 0,
-          "info": "[SAKA PUDA-0004]\nCalling number must be a Safaricom number active on IN-Data (Active or Expiry state).",
-          "excludeFromCount": true,
-          "itemType": "policy",
-          "compactChip": true,
-          "attachTo": "puk_callno",
-          "violationAdvice": "Calling number is not active on IN-Data. Advised customer to call back with active Safaricom line.",
-          "role": "policy"
+          "info": "[SAKA DSMP-0008]\nWithin 1h: eligible for 2530 DIY reversal. Past 1h: assisted reversal on call.",
+          "role": "secondary",
+          "short": "Within 1 Hr"
         },
         {
-          "id": "puk_crm_sms",
-          "label": "PUK Sent via SMS // With consent",
-          "len": 0,
-          "info": "[SAKA PUDA-0004]\nCEE must send SMS with PUK to the calling number via CRM SMS tool at end of call after obtaining customer consent.",
-          "excludeFromCount": true,
-          "itemType": "action",
-          "role": "action"
-        },
-        {
-          "id": "puk_sim_serial",
-          "label": "SIM Serial Check",
-          "len": 0,
-          "info": "[SAKA PUDA-0004]\nRepeat caller check: If customer says PUK is not working, verify physical SIM serial against CRM. If mismatch, advise on SIM replacement.",
-          "excludeFromCount": true,
-          "itemType": "action",
-          "role": "action"
-        },
-        {
-          "id": "puk_altno",
-          "label": "Alternative Number",
-          "len": 10,
-          "info": "[SAKA PUDA-0004]\nAlternative contact number.",
-          "role": "identifier"
-        }
-      ],
-      "comments": [
-        "PUK issued after primary vetting. Sent PUK via CRM SMS with customer consent. Educated on DIY *100#.",
-        "Repeat caller for PUK not working. SIM serial verified on CRM. Advised customer to test on another handset or swap.",
-        "SIM damaged after 10 incorrect PUK attempts. Advised customer on SIM replacement at shop."
-      ],
-      "diyActions": [
-        {
-          "id": "diy_puk_100",
-          "label": "DIY PUK (*100# / *456#)",
-          "adviceText": "Educated on self-service PUK retrieval (*100# / *456#)",
-          "smsId": "sms_puk_100"
-        },
-        {
-          "id": "diy_puk_issuance",
-          "label": "Send PUK SMS",
-          "smsId": "sms_puk_issuance",
-          "adviceText": "PUK sent via SMS to calling number",
-          "varMap": {
-            "MSISDN": "puk_msisdn"
-          }
-        }
-      ],
-      "copyTitle": "PUK Retrieval – Vetting"
-    },
-    {
-      "id": "sim_upgrade",
-      "name": "SIM Upgrade",
-      "article": "VMDA-0001",
-      "required": [
-        {
-          "id": "upg_callno",
-          "label": "Calling Number",
-          "len": 10,
-          "info": "[SAKA VMDA-0001 / SCEK-0002]\nCustomer is calling directly from the active line being upgraded to 4G/5G. SAKA VMDA-0001: Basic Vetting only!",
-          "role": "identifier"
-        },
-        {
-          "id": "upg_name",
-          "label": "Full Names // View 360",
-          "len": 0,
-          "info": "[SAKA VMDA-0001]\nFull names as registered on View 360.",
-          "v360": "fullName",
-          "role": "primary"
-        },
-        {
-          "id": "upg_idnum",
-          "label": "ID Number",
-          "len": 8,
-          "info": "[SAKA VMDA-0001]\nRegistered document number.",
-          "v360": "idNumber",
-          "role": "primary"
-        },
-        {
-          "id": "upg_yob",
-          "label": "Year of Birth",
-          "len": 4,
-          "info": "[SAKA VMDA-0001]\nYear of birth.",
-          "v360": "yob",
-          "role": "primary"
-        },
-        {
-          "id": "upg_simex",
-          "label": "New SIMEX Serial",
-          "len": 20,
-          "defaultValue": "89254021",
-          "omitDefault": true,
-          "info": "[SAKA SSCB-0006]\n20-digit serial number from the new 4G/5G upgrade SIM card.",
-          "role": "identifier"
-        }
-      ],
-      "optional": [
-        {
-          "id": "upg_call_drop",
-          "label": "Call Drop Advised",
-          "len": 0,
-          "info": "[SAKA SSCB-0006]\nAdvise customer that the active call will drop immediately once the SIM upgrade order is submitted on View 360.",
-          "excludeFromCount": true,
-          "itemType": "action",
-          "role": "action"
-        },
-        {
-          "id": "upg_mpesa_reactivate",
-          "label": "M-PESA Activation Advised",
-          "len": 0,
-          "info": "[SAKA MABN-0001]\nAdvise customer on M-PESA activation process after inserting new SIM.",
-          "excludeFromCount": true,
-          "itemType": "action",
-          "role": "action"
-        },
-        {
-          "id": "upg_altno",
-          "label": "Alternative Number",
-          "len": 10,
-          "info": "[SAKA SSCB-0006]\nAlternative number in case follow-up is needed.",
-          "role": "identifier"
-        }
-      ],
-      "comments": [
-        "SIM upgrade processed for active line. Customer advised on call drop and M-PESA reactivation.",
-        "Customer vetted for SIM upgrade (4G/5G). Order submitted on View 360 with new SIMEX serial."
-      ],
-      "copyTitle": "SIM Upgrade – Vetting"
-    },
-    {
-      "id": "pooled",
-      "name": "Pooled Number",
-      "article": "SRFB-0005",
-      "required": [
-        {
-          "id": "pol_callno",
-          "label": "Calling Number",
-          "len": 10,
-          "info": "[SAKA SRFB-0005]\nCalling number of previous owner. Can perform max 2 recreations per 72h.",
-          "role": "identifier"
-        },
-        {
-          "id": "pol_msisdn",
-          "label": "Pooled Line Number",
-          "len": 10,
-          "info": "[SAKA SRFB-0005]\nIndividual normal line in pool. Golden / special lines must be referred to Retail.",
-          "role": "identifier"
-        },
-        {
-          "id": "pol_name",
-          "label": "Full Names // View 360",
-          "len": 0,
-          "v360": "fullName",
-          "info": "[SAKA SRFB-0005]\nMandatory: Full names as registered on View 360. CEE can accept 2 correct names.",
-          "role": "primary"
-        },
-        {
-          "id": "pol_idnum",
-          "label": "ID Number",
-          "len": 8,
-          "v360": "idNumber",
-          "info": "[SAKA SRFB-0005]\nMandatory: ID document number of registered previous owner.",
-          "role": "primary"
-        },
-        {
-          "id": "pol_old_simex",
-          "label": "Old SIMEX Serial // Match CRM",
-          "len": 20,
-          "defaultValue": "89254021",
-          "omitDefault": true,
-          "info": "[SAKA SRFB-0005]\nMandatory: Old SIM card serial that was attached to line. Must match CRM. DO NOT recreate with different serial.",
-          "role": "identifier"
-        }
-      ],
-      "optional": [
-        {
-          "id": "pol_indata_check",
-          "label": "IN-Data Status // Pooled",
-          "len": 0,
-          "excludeFromCount": true,
-          "itemType": "action",
-          "info": "[SAKA SRFB-0005]\nConfirm line is on Pooled status on IN-Data (CRM). For deleted numbers, IN-Data returns error.",
-          "role": "action"
-        },
-        {
-          "id": "pol_rule_old_sim",
-          "label": "Old SIM Card Condition",
-          "len": 0,
-          "excludeFromCount": true,
-          "itemType": "policy",
-          "violationAdvice": "If SIM card is lost, damaged, or new SIMEX, do NOT recreate on call. Refer customer to Retail Shop with original ID.",
-          "info": "[SAKA SRFB-0005]\nIf customer has new SIMEX or SIM is lost/damaged, refer to Retail.",
-          "role": "policy"
-        },
-        {
-          "id": "pol_rule_topup_7d",
-          "label": "Top Up Within 7 Days",
-          "len": 0,
-          "excludeFromCount": true,
-          "itemType": "policy",
-          "violationAdvice": "Advise customer to top up within 7 days. Recreated lines without top-up will be returned to pool status on Day 7.",
-          "info": "[SAKA SRFB-0005]\nCustomer must top up within 7 days to maintain the line.",
-          "role": "policy"
-        },
-        {
-          "id": "pol_sr_ticket",
+          "id": "ar_srno",
           "label": "SR Number // 72h SLA",
           "len": 0,
-          "info": "[SAKA SRFB-0005]\nSR Cat: SIM Card Issues, Type: Number On Pool, Item: Number On Pool (72h SLA) if sync takes >10m.",
-          "role": "identifier"
+          "info": "[SAKA DSMP-0008]\nSR Cat: MPESA services, Type: Reversal- No funds at Agent, Item: no Funds at MPESA Agent dealer (72h SLA).",
+          "role": "identifier",
+          "short": "SR No"
         },
         {
-          "id": "pol_altno",
-          "label": "Alternative Number",
-          "len": 10,
-          "info": "[SAKA SRFB-0005]\nReachable alternative contact number.",
-          "role": "identifier"
+          "id": "ar_reason",
+          "label": "Reason for Reversal",
+          "len": 0,
+          "info": "[SAKA DSMP-0008]\nWrong customer number, excess amount, or customer cancelled.",
+          "role": "identifier",
+          "short": "Reason"
         }
       ],
       "comments": [
-        "Pooled line recreation vetted and processed on CRM with Old SIMEX serial. Advised customer to top up within 7 days.",
-        "Line status confirmed pooled on IN-Data. Backend sync pending; SR raised to Support (72h SLA).",
-        "Customer SIM card lost / damaged / new SIMEX. Advised to visit Retail Shop with original ID per SRFB-0005.",
-        "Special / Golden number requested. Advised that golden numbers are only recreated at Retail Centers."
+        "Agent verified with Till, Operator Name, ID and TXN ID. Reversal initiated on call (outside 1-hour self-reversal window).",
+        "Advised agent to use 2530 self-reversal on till (transaction within 1 hour). SMS sent.",
+        "Wrong recipient has insufficient funds. SR raised to Support per DSMP-0008 (72h SLA).",
+        "Till not whitelisted for 2530. Whitelist template initiated per DSMP-0008."
+      ]
+    },
+    {
+      "id": "till_notif_replacement",
+      "name": "Till Notification SIM Swap",
+      "article": "LBCF-0014 / MAIL-0005",
+      "minSecondary": 0,
+      "required": [
+        {
+          "id": "tn_nominated",
+          "label": "Calling / Nominated MSISDN",
+          "len": 10,
+          "info": "[SAKA LBCF-0014 / MAIL-0005]\nCall must originate from the registered Nominated Number / Finance Contact.",
+          "role": "identifier",
+          "phone": true,
+          "caller": true,
+          "short": "Nominated No"
+        },
+        {
+          "id": "tn_finance_name",
+          "label": "Nominated Contact Name",
+          "len": 0,
+          "info": "[SAKA MAIL-0005 / MMBC-0003]\nFull name of registered finance contact / nominated number holder as on G2.",
+          "role": "primary",
+          "short": "Contact Name"
+        },
+        {
+          "id": "tn_finance_id",
+          "label": "Nominated Contact National ID",
+          "len": 8,
+          "info": "[SAKA MAIL-0005 / MMBC-0003]\nNational ID of registered finance contact / nominated number holder.",
+          "role": "primary",
+          "lenAlt": [
+            7
+          ],
+          "kind": "id",
+          "short": "Contact ID"
+        },
+        {
+          "id": "tn_bizname",
+          "label": "Merchant Business Name",
+          "len": 0,
+          "info": "[SAKA LBCF-0014 / MMBC-0003]\nOfficial business / store name as registered on M-PESA G2.",
+          "role": "identifier",
+          "short": "Business Name"
+        },
+        {
+          "id": "tn_storeno",
+          "label": "Store / Head Office Number",
+          "len": 0,
+          "info": "[SAKA LBCF-0014]\nHead Office / Store number associated with the merchant till.",
+          "role": "identifier",
+          "short": "Store No"
+        },
+        {
+          "id": "tn_tillno",
+          "label": "Till Number to Swap",
+          "len": 7,
+          "info": "[SAKA LBCF-0014]\nSpecific Till number whose notification SIM is being replaced.",
+          "role": "identifier",
+          "short": "Till No"
+        },
+        {
+          "id": "tn_till_msisdn",
+          "label": "Till Notification MSISDN",
+          "len": 10,
+          "info": "[SAKA LBCF-0014]\nMobile number currently receiving till notification messages to be replaced.",
+          "role": "identifier",
+          "phone": true,
+          "short": "Till Line"
+        },
+        {
+          "id": "tn_simex_serial",
+          "label": "New SIMEX Serial / IMSI",
+          "len": 20,
+          "defaultValue": "89254021",
+          "omitDefault": true,
+          "info": "[SAKA LBCF-0014]\n20-digit serial / IMSI from new replacement SIM card pack (KSh 100).",
+          "role": "identifier",
+          "kind": "serial",
+          "short": "New SIMEX"
+        }
       ],
-      "copyTitle": "Pooled Number – Vetting",
+      "optional": [
+        {
+          "id": "tn_opid",
+          "label": "Operator ID",
+          "len": 0,
+          "info": "[SAKA LBCF-0014 / MAIL-0005]\nOperator ID for transacting till / store operator.",
+          "role": "primary"
+        },
+        {
+          "id": "tn_reason",
+          "label": "Reason for Swap",
+          "len": 0,
+          "info": "[SAKA LBCF-0014]\nLost/stolen SIM, damaged SIM, inactive sub-agent, or self-swap limit exceeded (max 2/day, 4/mo).",
+          "role": "identifier",
+          "short": "Reason"
+        }
+      ],
+      "comments": [
+        "Merchant called from Nominated Number. Verified Finance Contact Name & ID, Store & Till. SIM swap completed for Till Notification MSISDN.",
+        "Caller is not calling from registered Nominated Number. Advised to place call from registered Nominated/Finance MSISDN.",
+        "Self-service limit exceeded (max 2/day, 4/month). Assisted swap completed at Contact Centre per LBCF-0014."
+      ],
+      "copyTitle": "Till Notification SIM Swap – Call Centre Vetting",
       "diyActions": [
         {
-          "id": "diy_pooled_reactivation_100",
-          "label": "DIY Reactivation (*100# / *456#)",
-          "smsId": "sms_pooled_reactivation",
-          "adviceText": "Advised on *100# / *456# SIM card reactivation DIY"
+          "id": "diy_till_sim_swap_234",
+          "label": "Till Self Swap (*234#)",
+          "smsId": "sms_till_sim_swap_234",
+          "adviceText": "Advised on *234# Till SIM Swap"
+        }
+      ],
+      "shortName": "Till Swap"
+    },
+    {
+      "id": "airtime_reversal",
+      "name": "Airtime Reversal",
+      "article": "MALP-0001 / VTJN-0003",
+      "copyTitle": "Airtime Reversal – Vetting",
+      "minSecondary": 0,
+      "required": [
+        {
+          "id": "atr_callno",
+          "label": "Calling Number",
+          "len": 10,
+          "mpesaTxn": "msisdn",
+          "info": "[SAKA MALP-0001]\nNumber calling customer service.",
+          "role": "identifier",
+          "phone": true,
+          "caller": true,
+          "short": "Calling No"
+        },
+        {
+          "id": "atr_txnid",
+          "label": "Transaction ID",
+          "len": 10,
+          "mpesaTxn": "receiptNumber",
+          "info": "[SAKA MALP-0001]\nM-PESA airtime purchase receipt code.",
+          "role": "identifier",
+          "short": "TXN ID"
+        },
+        {
+          "id": "atr_buyerno",
+          "label": "Buyer / Sender Number",
+          "len": 10,
+          "info": "[SAKA MALP-0001]\nNumber that bought the airtime from M-PESA.",
+          "role": "identifier",
+          "phone": true,
+          "short": "Buyer No"
+        },
+        {
+          "id": "atr_buyername",
+          "label": "Buyer Full Name",
+          "len": 0,
+          "mpesaTxn": "customerName",
+          "info": "[SAKA MALP-0001]\nRegistered customer names on View 360.",
+          "role": "primary",
+          "short": "Buyer Name"
+        },
+        {
+          "id": "atr_amount",
+          "label": "Airtime Amount",
+          "len": 0,
+          "mpesaTxn": "amount",
+          "info": "[SAKA MALP-0001]\nAirtime value bought.",
+          "role": "identifier",
+          "kind": "money",
+          "short": "Amount"
+        },
+        {
+          "id": "atr_recipientno",
+          "label": "Recipient Mobile Number",
+          "len": 10,
+          "mpesaTxn": "otherParty",
+          "info": "[SAKA MALP-0001]\nNumber that received the airtime.",
+          "role": "identifier",
+          "phone": true,
+          "short": "Recipient No"
+        },
+        {
+          "id": "atr_inbalance",
+          "label": "Recipient Airtime Bal // IN-Data",
+          "len": 0,
+          "info": "[SAKA MALP-0001 / VTJN-0003]\nMandatory check on IN-Data: Recipient airtime balance must be equal or greater than amount to reverse.",
+          "role": "identifier",
+          "short": "Recipient Airtime"
+        },
+        {
+          "id": "atr_type",
+          "label": "Purchase Type",
+          "len": 0,
+          "info": "[SAKA MALP-0001]\nBought for Self (DIY 456) vs Bought for Other (Airtime Reversal Link).",
+          "role": "identifier"
+        },
+        {
+          "id": "atr_datetime",
+          "label": "Date & Time // <48 Hours",
+          "len": 0,
+          "mpesaTxn": "completionTime",
+          "info": "[SAKA MALP-0001]\nReversal claim must be made within 48 hours of purchase. Recipient must have unutilized balance >= purchase amount.",
+          "role": "identifier"
+        }
+      ],
+      "optional": [
+        {
+          "id": "atr_link_escalation",
+          "label": "Reversal Link Escalation",
+          "len": 0,
+          "info": "[SAKA MALP-0001]\nAirtime Reversal Link OM Public ID / Link submission status.",
+          "role": "secondary",
+          "short": "Link Escalation"
+        },
+        {
+          "id": "atr_srno",
+          "label": "Escalation / Link / SR // 2h SLA",
+          "len": 0,
+          "info": "[SAKA MALP-0001]\nEscalated via Airtime Reversal Link or SR with 2h SLA (from 8am next day if after 8pm).",
+          "role": "identifier",
+          "short": "Escalation"
+        }
+      ],
+      "diyActions": [
+        {
+          "id": "diy_airtime_456",
+          "label": "DIY Reversal (456)",
+          "smsId": "sms_rev_456",
+          "adviceText": "Advised to forward airtime purchase SMS to 456 (if bought for self)"
+        }
+      ],
+      "comments": [
+        "Airtime bought for self. Advised customer to forward M-PESA SMS to 456 for DIY reversal.",
+        "Airtime bought for other. Recipient airtime balance confirmed unutilized on IN-Data. Escalated via Airtime Reversal Link (2h SLA).",
+        "Reversal declined: Airtime balance partially/fully utilized on recipient line."
+      ]
+    },
+    {
+      "id": "agent_personal",
+      "name": "Agent Calling with Personal Number",
+      "article": "SSCB-0006 / SCEK-0002 / DSMP-0008",
+      "minSecondary": 0,
+      "required": [
+        {
+          "id": "ap_callingno",
+          "label": "Calling Personal Number",
+          "len": 10,
+          "info": "[SAKA SCEK-0002 / SSCB-0006]\nCalling line is Agent's personal line. Must be active on IN-data >30 days. Max 2 swap requests per 24 hours.",
+          "role": "identifier",
+          "phone": true,
+          "caller": true,
+          "short": "Calling No"
+        },
+        {
+          "id": "ap_tillno",
+          "label": "Till / Store Number",
+          "len": 7,
+          "info": "[SAKA DSMP-0008 / Art 410]\nStore Number or Head Office Shortcode of the M-PESA Agency.",
+          "role": "identifier",
+          "short": "Till No"
+        },
+        {
+          "id": "ap_opname",
+          "label": "Operator Full Names",
+          "len": 0,
+          "info": "[SAKA DSMP-0008 / Art 410]\nFull names of the Till Operator as registered on M-PESA G2/G3.",
+          "role": "primary",
+          "short": "Operator Name"
+        },
+        {
+          "id": "ap_opid",
+          "label": "Operator ID",
+          "len": 0,
+          "info": "[SAKA DSMP-0008 / Art 410]\nOperator ID / Assistant Number (e.g. 1, 2, 3...) of the Till Operator.",
+          "role": "primary"
+        },
+        {
+          "id": "ap_opnatid",
+          "label": "Operator National ID",
+          "len": 8,
+          "info": "[SAKA DSMP-0008 / Art 410]\nOfficial National ID Document number of the Till Operator.",
+          "role": "primary",
+          "lenAlt": [
+            7
+          ],
+          "kind": "id",
+          "short": "Operator Nat ID"
+        }
+      ],
+      "optional": [
+        {
+          "id": "ap_targetno",
+          "label": "Target Number / MSISDN",
+          "len": 10,
+          "info": "[SAKA SSCB-0006]\nTarget customer number being assisted, swapped, or unlocked.",
+          "role": "identifier",
+          "phone": true,
+          "short": "Target No"
+        },
+        {
+          "id": "ap_tid",
+          "label": "Transaction ID (TID)",
+          "len": 10,
+          "info": "[SAKA DSMP-0008]\nM-PESA Transaction ID for deposit reversals.",
+          "role": "identifier",
+          "short": "TXN ID"
+        },
+        {
+          "id": "ap_amount",
+          "label": "Transaction Amount (KES)",
+          "len": 0,
+          "info": "[SAKA DSMP-0008]\nExact transaction amount in KES.",
+          "role": "identifier",
+          "kind": "money",
+          "short": "Amount"
+        },
+        {
+          "id": "ap_reason",
+          "label": "Reason for Call",
+          "len": 0,
+          "info": "[SAKA DSMP-0008]\nDeposit Reversal, SIM Swap Request, Till PIN Unlock, or Float Query.",
+          "role": "identifier",
+          "short": "Reason"
+        },
+        {
+          "id": "ap_sr_ticket",
+          "label": "SR Number",
+          "len": 0,
+          "info": "CRM Service Request ticket number if escalated.",
+          "role": "identifier",
+          "short": "SR No"
+        }
+      ],
+      "comments": [
+        "Agent vetted successfully with Operator ID & National ID. SR raised.",
+        "Call made from personal line; verified active on IN-data >30 days.",
+        "Operator failed vetting on National ID. Advised to call via Till MSISDN or visit RC."
+      ],
+      "copyTitle": "Agent Calling (Personal Number) – Call Centre Vetting",
+      "diyActions": [
+        {
+          "id": "diy_agent_rev_2530",
+          "label": "DIY Reversal (2530)",
+          "smsId": "sms_agent_rev_2530",
+          "adviceText": "Advised on 2530 Self-Reversal"
+        }
+      ],
+      "shortName": "Agent Call",
+      "commentEdits": [
+        {
+          "from": "Operator failed vetting on National ID. Advised to call via Till MSISDN or visit Retail.",
+          "to": "Operator failed vetting on National ID. Advised to call via Till MSISDN or visit RC."
         }
       ]
     },
@@ -1674,21 +2108,27 @@
           "label": "Calling Number",
           "len": 10,
           "info": "[SAKA VMDA-0001]\nCalling number requesting suspension.",
-          "role": "identifier"
+          "role": "identifier",
+          "phone": true,
+          "caller": true,
+          "short": "Calling No"
         },
         {
           "id": "mps_msisdn",
           "label": "M-PESA Line to Suspend",
           "len": 10,
           "info": "[SAKA VMDA-0001]\nM-PESA account to be suspended.",
-          "role": "identifier"
+          "role": "identifier",
+          "phone": true,
+          "short": "Line to Suspend"
         },
         {
           "id": "mps_reason",
           "label": "Reason for Suspension",
           "len": 0,
           "info": "[SAKA VMDA-0001]\nLost phone, suspected fraud, customer request, or dispute.",
-          "role": "identifier"
+          "role": "identifier",
+          "short": "Reason"
         },
         {
           "id": "mps_name",
@@ -1696,7 +2136,9 @@
           "len": 0,
           "info": "[SAKA VMDA-0001]\nFull names as registered.",
           "v360": "fullName",
-          "role": "primary"
+          "role": "primary",
+          "kind": "name",
+          "short": "Name"
         },
         {
           "id": "mps_idnum",
@@ -1704,7 +2146,12 @@
           "len": 8,
           "info": "[SAKA VMDA-0001]\nRegistered ID document number.",
           "v360": "idNumber",
-          "role": "primary"
+          "role": "primary",
+          "lenAlt": [
+            7
+          ],
+          "kind": "id",
+          "short": "ID"
         },
         {
           "id": "mps_yob",
@@ -1712,7 +2159,9 @@
           "len": 4,
           "info": "[SAKA VMDA-0001]\nYear of birth.",
           "v360": "yob",
-          "role": "primary"
+          "role": "primary",
+          "kind": "year",
+          "short": "YOB"
         }
       ],
       "optional": [
@@ -1733,20 +2182,20 @@
           "excludeFromCount": true,
           "itemType": "action",
           "role": "action"
-        },
-        {
-          "id": "mps_altno",
-          "label": "Alternative Number",
-          "len": 10,
-          "info": "[SAKA VMDA-0001]\nAlternative contact number.",
-          "role": "identifier"
         }
       ],
       "comments": [
         "M-PESA account suspended on G3 at customer request following lost device.",
         "Suspected fraud reported. M-PESA account suspended and fraud state tag applied."
       ],
-      "copyTitle": "M-PESA Suspend – Vetting"
+      "copyTitle": "M-PESA Suspend – Vetting",
+      "retired": [
+        {
+          "id": "mps_altno",
+          "since": 6
+        }
+      ],
+      "shortName": "Suspend"
     },
     {
       "id": "mpesa_unsuspend",
@@ -1760,14 +2209,19 @@
           "len": 10,
           "mpesaTxn": "msisdn",
           "info": "[SAKA VMDA-0001]\nCalling number requesting unsuspension.",
-          "role": "identifier"
+          "role": "identifier",
+          "phone": true,
+          "caller": true,
+          "short": "Calling No"
         },
         {
           "id": "mpu_msisdn",
           "label": "M-PESA Line to Unsuspend",
           "len": 10,
           "info": "[SAKA VMDA-0001]\nCustomer had requested suspension and now wants it lifted.",
-          "role": "identifier"
+          "role": "identifier",
+          "phone": true,
+          "short": "Line to Unsuspend"
         },
         {
           "id": "mpu_name",
@@ -1776,7 +2230,9 @@
           "mpesaTxn": "customerName",
           "info": "[SAKA VMDA-0001]\nFull names as registered on View 360 & G3.",
           "v360": "fullName",
-          "role": "primary"
+          "role": "primary",
+          "kind": "name",
+          "short": "Name"
         },
         {
           "id": "mpu_idnum",
@@ -1784,7 +2240,12 @@
           "len": 8,
           "info": "[SAKA VMDA-0001]\nDocument ID used to register M-PESA.",
           "v360": "idNumber",
-          "role": "primary"
+          "role": "primary",
+          "lenAlt": [
+            7
+          ],
+          "kind": "id",
+          "short": "ID"
         },
         {
           "id": "mpu_yob",
@@ -1792,7 +2253,9 @@
           "len": 4,
           "info": "[SAKA VMDA-0001]\nYear of birth.",
           "v360": "yob",
-          "role": "primary"
+          "role": "primary",
+          "kind": "year",
+          "short": "YOB"
         }
       ],
       "optional": [
@@ -1804,7 +2267,61 @@
           "excludeFromCount": true,
           "itemType": "policy",
           "violationAdvice": "Line suspended due to fraud tag / civil court case. Cannot unbar at Contact Center. Referred to Safaricom Risk HQ1.",
-          "role": "policy"
+          "role": "policy",
+          "noteText": "Declined, line has fraud tag or court case, referred to Risk HQ1"
+        },
+        {
+          "id": "mpu_airtime_bal",
+          "label": "Airtime Balance",
+          "len": 0,
+          "info": "[SAKA VMDA-0001]\nCurrent airtime balance.",
+          "role": "secondary",
+          "kind": "money",
+          "short": "Airtime"
+        },
+        {
+          "id": "mpu_mpesa_bal",
+          "label": "M-PESA Balance",
+          "was": ["M-PESA Balance // SAKA Margins"],
+          "len": 0,
+          "info": "[SAKA VMDA-0001]\nAllowed margins:\n• 1 – 100: ±10\n• 101 – 1,000: ±50\n• 1,001 – 10,000: ±100\n• > 10,001: ±10%",
+          "role": "secondary",
+          "v360": "mpesaBalance",
+          "kind": "money",
+          "short": "M-PESA Bal"
+        },
+        {
+          "id": "mpu_fuliza_limit",
+          "label": "Fuliza Limit",
+          "was": ["Fuliza Limit // SAKA CBS"],
+          "len": 0,
+          "info": "[SAKA VMDA-0001]\nAccurate Fuliza overdraft limit required. Do NOT use if customer has not opted in.",
+          "role": "secondary",
+          "v360": "fulizaLimit",
+          "kind": "money",
+          "short": "Fuliza"
+        },
+        {
+          "id": "mpu_mshwari_limit",
+          "label": "M-Shwari Limit",
+          "was": ["M-Shwari Limit // SAKA CBS"],
+          "len": 0,
+          "info": "[SAKA VMDA-0001]\nAccurate M-Shwari loan limit required. Do NOT use if customer has not opted in.",
+          "role": "secondary",
+          "v360": "mshwariLimit",
+          "kind": "money",
+          "short": "M-Shwari"
+        },
+        {
+          "id": "mpu_kcb_limit",
+          "label": "KCB M-PESA Limit",
+          "was": ["KCB M-PESA Limit // SAKA CBS"],
+          "len": 0,
+          "info": "[SAKA VMDA-0001]\nAccurate KCB M-PESA loan limit required. Do NOT use if customer has not opted in.",
+          "role": "secondary",
+          "v360": "kcbLimit",
+          "kind": "money",
+          "short": "KCB"
         },
         {
           "id": "mpu_fdn1",
@@ -1813,7 +2330,9 @@
           "group": "fdn",
           "groupLabel": "FDN 1 & 2",
           "info": "[SAKA VMDA-0001]\nFrequently Dialled Number: MO call/SMS 2x in last 3 months.",
-          "role": "secondary"
+          "role": "secondary",
+          "v360": "fdns",
+          "phone": true
         },
         {
           "id": "mpu_fdn2",
@@ -1822,21 +2341,18 @@
           "group": "fdn",
           "groupLabel": "FDN 1 & 2",
           "info": "[SAKA VMDA-0001]\nSecond FDN.",
-          "role": "secondary"
+          "role": "secondary",
+          "v360": "fdns",
+          "phone": true
         },
         {
-          "id": "mpu_mpesa_bal",
-          "label": "M-PESA Balance // SAKA Margins",
+          "id": "mpu_regdate",
+          "label": "Registration Date // Month & Year",
           "len": 0,
-          "info": "[SAKA VMDA-0001]\nAllowed margins:\n• 1 – 100: ±10\n• 101 – 1,000: ±50\n• 1,001 – 10,000: ±100\n• > 10,001: ±10%",
-          "role": "secondary"
-        },
-        {
-          "id": "mpu_airtime_bal",
-          "label": "Airtime Balance",
-          "len": 0,
-          "info": "[SAKA VMDA-0001]\nCurrent airtime balance.",
-          "role": "secondary"
+          "info": "[SAKA VMDA-0001]\nMonth and Year of registration.",
+          "role": "secondary",
+          "v360": "lineRegDate|mpesaRegDate",
+          "short": "Reg Date"
         },
         {
           "id": "mpu_self_txn1",
@@ -1859,46 +2375,30 @@
           "role": "secondary"
         },
         {
-          "id": "mpu_fuliza_limit",
-          "label": "Fuliza Limit // SAKA CBS",
+          "id": "mpu_bundle",
+          "label": "Last Bundle Purchase",
           "len": 0,
-          "info": "[SAKA VMDA-0001]\nAccurate Fuliza overdraft limit required. Do NOT use if customer has not opted in.",
-          "role": "secondary"
-        },
-        {
-          "id": "mpu_mshwari_limit",
-          "label": "M-Shwari Limit // SAKA CBS",
-          "len": 0,
-          "info": "[SAKA VMDA-0001]\nAccurate M-Shwari loan limit required. Do NOT use if customer has not opted in.",
-          "role": "secondary"
-        },
-        {
-          "id": "mpu_kcb_limit",
-          "label": "KCB M-PESA Limit // SAKA CBS",
-          "len": 0,
-          "info": "[SAKA VMDA-0001]\nAccurate KCB M-PESA loan limit required. Do NOT use if customer has not opted in.",
-          "role": "secondary"
-        },
-        {
-          "id": "mpu_storo",
-          "label": "Storo Target // Prepay CBS",
-          "len": 0,
-          "info": "[SAKA VMDA-0001]\nDaily Storo Bonus target amount for prepay subscribers.",
-          "role": "secondary"
+          "info": "[SAKA VMDA-0001]\nCustomer to provide bundle name or price purchased.",
+          "role": "secondary",
+          "since": 6,
+          "short": "Last Bundle"
         },
         {
           "id": "mpu_bundle_plan",
           "label": "Active Bundle Plan // Data / Voice",
           "len": 0,
           "info": "[SAKA VMDA-0001]\nCustomer active recurring or purchased bundle plan name / price.",
-          "role": "secondary"
+          "role": "secondary",
+          "v360": "bundles",
+          "short": "Bundle Plan"
         },
         {
-          "id": "mpu_regdate",
-          "label": "Registration Date // Month & Year",
+          "id": "mpu_storo",
+          "label": "Storo Target // Prepay CBS",
           "len": 0,
-          "info": "[SAKA VMDA-0001]\nMonth and Year of registration.",
-          "role": "secondary"
+          "info": "[SAKA VMDA-0001]\nDaily Storo Bonus target amount for prepay subscribers.",
+          "role": "secondary",
+          "kind": "money"
         },
         {
           "id": "mpu_g3_resumed",
@@ -1914,7 +2414,9 @@
         "Vetted on primary and secondary details. Account unsuspended on G3. Advised customer.",
         "Account has active fraud tag from Risk Department. Advised customer to visit Safaricom HQ1 Waiyaki Way."
       ],
-      "copyTitle": "M-PESA Unsuspend – Vetting"
+      "copyTitle": "M-PESA Unsuspend – Vetting",
+      "orderSince": 5,
+      "shortName": "Unsuspend"
     },
     {
       "id": "general",
@@ -1926,14 +2428,19 @@
           "label": "Calling Number",
           "len": 10,
           "info": "[SAKA IDPA-0001]\nMandatory calling number as per SAKA IDPA-0001.",
-          "role": "identifier"
+          "role": "identifier",
+          "phone": true,
+          "caller": true,
+          "short": "Calling No"
         },
         {
           "id": "gen_msisdn",
           "label": "Customer Line Number",
           "len": 10,
           "info": "[SAKA IDPA-0001]\nThe subject MSISDN the customer is calling about.",
-          "role": "identifier"
+          "role": "identifier",
+          "phone": true,
+          "short": "Customer No"
         },
         {
           "id": "gen_query",
@@ -1942,7 +2449,8 @@
           "info": "[SAKA IDPA-0001]\nMain issue or enquiry (Tariff, Network, Bundles, Statement, Roaming, Billing, etc.).",
           "multiline": true,
           "maxLines": 4,
-          "role": "identifier"
+          "role": "identifier",
+          "short": "Query"
         },
         {
           "id": "gen_resolution",
@@ -1951,7 +2459,8 @@
           "info": "[SAKA IDPA-0001]\nResolution, guidance, troubleshooting steps, or advice provided.",
           "multiline": true,
           "maxLines": 4,
-          "role": "identifier"
+          "role": "identifier",
+          "short": "Resolution"
         }
       ],
       "optional": [
@@ -1961,7 +2470,9 @@
           "len": 0,
           "info": "[SAKA IDPA-0001]\nIf inquiry touches account details, confirm registered names.",
           "v360": "fullName",
-          "role": "primary"
+          "role": "primary",
+          "kind": "name",
+          "short": "Name"
         },
         {
           "id": "gen_idnum",
@@ -1969,7 +2480,12 @@
           "len": 8,
           "info": "[SAKA VMDA-0001]\nID document number if account data requested.",
           "v360": "idNumber",
-          "role": "primary"
+          "role": "primary",
+          "lenAlt": [
+            7
+          ],
+          "kind": "id",
+          "short": "ID"
         },
         {
           "id": "gen_yob",
@@ -1977,7 +2493,9 @@
           "len": 4,
           "info": "[SAKA VMDA-0001]\nYear of birth if primary vetting needed.",
           "v360": "yob",
-          "role": "primary"
+          "role": "primary",
+          "kind": "year",
+          "short": "YOB"
         },
         {
           "id": "gen_acct_check",
@@ -1991,7 +2509,9 @@
           "label": "Calling on Behalf",
           "len": 10,
           "info": "[SAKA IDPA-0001]\nIf customer is calling on behalf of another person, capture 3rd party line here.",
-          "role": "identifier"
+          "role": "identifier",
+          "phone": true,
+          "short": "On Behalf"
         },
         {
           "id": "gen_repeat",
@@ -2005,14 +2525,16 @@
           "label": "SR Number",
           "len": 0,
           "info": "[SAKA IDPA-0001]\nCRM Service Request ticket number if escalated.",
-          "role": "identifier"
+          "role": "identifier",
+          "short": "SR No"
         },
         {
           "id": "gen_sla",
           "label": "SLA Given",
           "len": 0,
           "info": "[SAKA IDPA-0001]\nSLA communicated to customer (e.g. 2 hours, 24 hours, 72 hours).",
-          "role": "identifier"
+          "role": "identifier",
+          "short": "SLA"
         }
       ],
       "comments": [],
@@ -2026,9 +2548,13 @@
         },
         {
           "id": "diy_stop_promo_456",
-          "label": "Stop Promo SMS (*456*9#)",
+          "label": "Stop Promo SMS (*456#)",
           "smsId": "sms_stop_promo_456",
-          "adviceText": "Advised on *456*9# Stop Promotional SMS"
+          "adviceText": "Advised on *456# Stop Promotional SMS",
+          "was": [
+            "Stop Promo SMS (*456*9#)",
+            "Advised on *456*9# Stop Promotional SMS"
+          ]
         },
         {
           "id": "diy_report_fraud_333",
@@ -2036,298 +2562,672 @@
           "smsId": "sms_report_fraud_333",
           "adviceText": "Advised on Reporting Fraud to 333"
         }
-      ]
+      ],
+      "shortName": "General"
     },
     {
-      "id": "agent_personal",
-      "name": "Agent Calling with Personal Number",
-      "article": "SSCB-0006 / SCEK-0002 / DSMP-0008",
+      "id": "till_puk",
+      "name": "Till PUK (Safaricom Acquired)",
+      "article": "PUDA-0006",
       "minSecondary": 0,
       "required": [
         {
-          "id": "ap_callingno",
-          "label": "Calling Personal Number",
+          "id": "tpk_callno",
+          "label": "Calling Number // As on G3",
           "len": 10,
-          "info": "[SAKA SCEK-0002 / SSCB-0006]\nCalling line is Agent's personal line. Must be active on IN-data >30 days. Max 2 swap requests per 24 hours.",
-          "role": "identifier"
+          "info": "[SAKA PUDA-0006]\nMerchant should call from the nominated number or finance contact number. Confirm on G3 that the number is correct. Any active user under the till or paybill on G3 is also accepted.\nTop Organization Name is an SFC one, e.g. SFC-Lipa na Mpesa Business Till Head office.",
+          "role": "identifier",
+          "phone": true,
+          "caller": true,
+          "short": "Calling No"
         },
         {
-          "id": "ap_tillno",
-          "label": "Till / Store Number",
-          "len": 7,
-          "info": "[SAKA DSMP-0008 / Art 410]\nStore Number or Head Office Shortcode of the M-PESA Agency.",
-          "role": "identifier"
+          "id": "tpk_till_msisdn",
+          "label": "Till Line Needing PUK",
+          "len": 10,
+          "info": "[SAKA PUDA-0006]\nTill notification number that is blocked.",
+          "role": "identifier",
+          "phone": true,
+          "short": "Till Line"
         },
         {
-          "id": "ap_opname",
-          "label": "Operator Full Names",
+          "id": "tpk_orgname",
+          "label": "Organization Name // G3",
           "len": 0,
-          "info": "[SAKA DSMP-0008 / Art 410]\nFull names of the Till Operator as registered on M-PESA G2/G3.",
-          "role": "primary"
+          "info": "[SAKA PUDA-0006]\nAs shown on G3.",
+          "role": "primary",
+          "short": "Org Name"
         },
         {
-          "id": "ap_opid",
-          "label": "Operator ID",
+          "id": "tpk_storeno",
+          "label": "Store Number // G3",
           "len": 0,
-          "info": "[SAKA DSMP-0008 / Art 410]\nOperator ID / Assistant Number (e.g. 1, 2, 3...) of the Till Operator.",
-          "role": "primary"
+          "info": "[SAKA PUDA-0006]\nAs shown on G3.",
+          "role": "primary",
+          "short": "Store No"
         },
         {
-          "id": "ap_opnatid",
-          "label": "Operator National ID",
-          "len": 8,
-          "info": "[SAKA DSMP-0008 / Art 410]\nOfficial National ID Document number of the Till Operator.",
-          "role": "primary"
+          "id": "tpk_tillno",
+          "label": "Till Number // G3",
+          "len": 0,
+          "info": "[SAKA PUDA-0006]\nMerchant till number.",
+          "role": "primary",
+          "short": "Till No"
+        },
+        {
+          "id": "tpk_operator",
+          "label": "Operator or Org Contact // G3",
+          "len": 0,
+          "info": "[SAKA PUDA-0006]\nOperator initials and names, OR any contact in the organization contact details on G3.",
+          "role": "primary",
+          "short": "Operator/Contact"
         }
       ],
       "optional": [
         {
-          "id": "ap_targetno",
-          "label": "Target Number / MSISDN",
-          "len": 10,
-          "info": "[SAKA SSCB-0006]\nTarget customer number being assisted, swapped, or unlocked.",
-          "role": "identifier"
-        },
-        {
-          "id": "ap_tid",
-          "label": "Transaction ID (TID)",
-          "len": 10,
-          "info": "[SAKA DSMP-0008]\nM-PESA Transaction ID for deposit reversals.",
-          "role": "identifier"
-        },
-        {
-          "id": "ap_amount",
-          "label": "Transaction Amount (KES)",
+          "id": "tpk_caller",
+          "label": "Caller Not on G3",
           "len": 0,
-          "info": "[SAKA DSMP-0008]\nExact transaction amount in KES.",
-          "role": "identifier"
+          "tip": "Calling number not on G3, call from nominated or finance contact number.",
+          "info": "[SAKA PUDA-0006]\nCaller is not on the nominated number, finance contact number or an active user number on G3.",
+          "excludeFromCount": true,
+          "itemType": "policy",
+          "compactChip": true,
+          "attachTo": "tpk_callno",
+          "violationAdvice": "Calling number is not authorised on G3. Advised to call from the nominated or finance contact number.",
+          "role": "policy",
+          "since": 4,
+          "noteText": "Declined, calling no. not on G3, call from nominated or finance contact"
         },
         {
-          "id": "ap_reason",
-          "label": "Reason for Call",
+          "id": "tpk_standalone",
+          "label": "Standalone Org // G3",
           "len": 0,
-          "info": "[SAKA DSMP-0008]\nDeposit Reversal, SIM Swap Request, Till PIN Unlock, or Float Query.",
-          "role": "identifier"
+          "tip": "Standalone organization, refer to RC with signed letter, or email M-PESABusiness@Safaricom.co.ke from the address on G3.",
+          "info": "[SAKA PUDA-0006]\nStandalone organizations are served at Retail with an official signed letter, or by email from the address on G3.",
+          "excludeFromCount": true,
+          "itemType": "policy",
+          "compactChip": true,
+          "attachTo": "tpk_callno",
+          "violationAdvice": "Standalone organization. Referred to Retail with an official letter, or to email M-PESABusiness@Safaricom.co.ke from the address on G3.",
+          "role": "policy",
+          "since": 4,
+          "noteText": "Declined, standalone org, visit RC with official letter or email M-PESABusiness from address on G3"
         },
         {
-          "id": "ap_sr_ticket",
-          "label": "SR Number",
+          "id": "tpk_agent",
+          "label": "M-PESA Agent Line",
           "len": 0,
-          "info": "CRM Service Request ticket number if escalated.",
-          "role": "identifier"
+          "tip": "M-PESA agent line, get PUK from their head office on Dealer Portal.",
+          "info": "[SAKA PUDA-0006]\nAgent PUKs are generated by the head office on Dealer Portal.",
+          "excludeFromCount": true,
+          "itemType": "policy",
+          "compactChip": true,
+          "attachTo": "tpk_callno",
+          "violationAdvice": "M-PESA agent line. Advised to contact their head office for the PUK via Dealer Portal.",
+          "role": "policy",
+          "since": 4,
+          "noteText": "Declined, M-PESA agent line, get PUK from head office via Dealer Portal"
+        },
+        {
+          "id": "tpk_surepay",
+          "label": "Surepay / WFP SIM",
+          "len": 0,
+          "tip": "SIM belongs to a partner, get PUK from that organization. WFP customers flash 0707 722 446, 9AM to 4PM.",
+          "info": "[SAKA PUDA-0006]\nSurepay and Bamba Chakula lines belong to the partner organization. WFP beneficiaries can flash 0707 722 446, 9AM to 4PM daily.",
+          "excludeFromCount": true,
+          "itemType": "policy",
+          "compactChip": true,
+          "attachTo": "tpk_callno",
+          "violationAdvice": "Partner-owned SIM. Referred to the issuing organization for the PUK.",
+          "role": "policy",
+          "since": 4,
+          "noteText": "Declined, partner-owned SIM, get PUK from issuing organization"
+        },
+        {
+          "id": "tpk_sent",
+          "label": "PUK Issued // Unlock steps given",
+          "len": 0,
+          "info": "[SAKA PUDA-0006]\nIssue the PUK after vetting and advise the merchant on how to unlock the SIM.",
+          "excludeFromCount": true,
+          "itemType": "action",
+          "role": "action"
         }
       ],
       "comments": [
-        "Agent vetted successfully with Operator ID & National ID. SR raised.",
-        "Call made from personal line; verified active on IN-data >30 days.",
-        "Operator failed vetting on National ID. Advised to call via Till MSISDN or visit Retail."
+        "Merchant vetted on G3 details. Till PUK issued and advised on how to unlock the SIM."
       ],
-      "copyTitle": "Agent Calling (Personal Number) – Call Centre Vetting",
-      "diyActions": [
-        {
-          "id": "diy_agent_rev_2530",
-          "label": "DIY Reversal (2530)",
-          "smsId": "sms_agent_rev_2530",
-          "adviceText": "Advised on 2530 Self-Reversal"
-        }
-      ]
+      "copyTitle": "Till PUK (Safaricom Acquired) – Call Centre Vetting",
+      "since": 4,
+      "shortName": "Till PUK"
     },
     {
-      "id": "till_notif_replacement",
-      "name": "Till Notification SIM Swap",
-      "article": "LBCF-0014 / MAIL-0005",
-      "minSecondary": 0,
+      "id": "reversal",
+      "name": "M-PESA Reversal",
+      "article": "MRMM-0003 / LRIK-0002",
       "required": [
         {
-          "id": "tn_nominated",
-          "label": "Calling / Nominated MSISDN",
+          "id": "rev_callno",
+          "label": "Calling Number",
           "len": 10,
-          "info": "[SAKA LBCF-0014 / MAIL-0005]\nCall must originate from the registered Nominated Number / Finance Contact.",
-          "role": "identifier"
+          "mpesaTxn": "msisdn",
+          "info": "[SAKA MRMM-0003]\nMandatory calling number. If calling on behalf, capture caller number on interaction.",
+          "role": "identifier",
+          "phone": true,
+          "caller": true,
+          "short": "Calling No"
         },
         {
-          "id": "tn_finance_name",
-          "label": "Nominated Contact Name",
-          "len": 0,
-          "info": "[SAKA MAIL-0005 / MMBC-0003]\nFull name of registered finance contact / nominated number holder as on G2.",
-          "role": "primary"
-        },
-        {
-          "id": "tn_finance_id",
-          "label": "Nominated Contact National ID",
-          "len": 8,
-          "info": "[SAKA MAIL-0005 / MMBC-0003]\nNational ID of registered finance contact / nominated number holder.",
-          "role": "primary"
-        },
-        {
-          "id": "tn_bizname",
-          "label": "Merchant Business Name",
-          "len": 0,
-          "info": "[SAKA LBCF-0014 / MMBC-0003]\nOfficial business / store name as registered on M-PESA G2.",
-          "role": "identifier"
-        },
-        {
-          "id": "tn_storeno",
-          "label": "Store / Head Office Number",
-          "len": 0,
-          "info": "[SAKA LBCF-0014]\nHead Office / Store number associated with the merchant till.",
-          "role": "identifier"
-        },
-        {
-          "id": "tn_tillno",
-          "label": "Till Number to Swap",
-          "len": 7,
-          "info": "[SAKA LBCF-0014]\nSpecific Till number whose notification SIM is being replaced.",
-          "role": "identifier"
-        },
-        {
-          "id": "tn_till_msisdn",
-          "label": "Till Notification MSISDN",
-          "len": 10,
-          "info": "[SAKA LBCF-0014]\nMobile number currently receiving till notification messages to be replaced.",
-          "role": "identifier"
-        },
-        {
-          "id": "tn_simex_serial",
-          "label": "New SIMEX Serial / IMSI",
-          "len": 20,
-          "defaultValue": "89254021",
-          "omitDefault": true,
-          "info": "[SAKA LBCF-0014]\n20-digit serial / IMSI from new replacement SIM card pack (KSh 100).",
-          "role": "identifier"
-        }
-      ],
-      "optional": [
-        {
-          "id": "tn_opid",
-          "label": "Operator ID",
-          "len": 0,
-          "info": "[SAKA LBCF-0014 / MAIL-0005]\nOperator ID for transacting till / store operator.",
-          "role": "primary"
-        },
-        {
-          "id": "tn_reason",
-          "label": "Reason for Swap",
-          "len": 0,
-          "info": "[SAKA LBCF-0014]\nLost/stolen SIM, damaged SIM, inactive sub-agent, or self-swap limit exceeded (max 2/day, 4/mo).",
-          "role": "identifier"
-        }
-      ],
-      "comments": [
-        "Merchant called from Nominated Number. Verified Finance Contact Name & ID, Store & Till. SIM swap completed for Till Notification MSISDN.",
-        "Caller is not calling from registered Nominated Number. Advised to place call from registered Nominated/Finance MSISDN.",
-        "Self-service limit exceeded (max 2/day, 4/month). Assisted swap completed at Contact Centre per LBCF-0014."
-      ],
-      "copyTitle": "Till Notification SIM Swap – Call Centre Vetting",
-      "diyActions": [
-        {
-          "id": "diy_till_sim_swap_234",
-          "label": "Till Self Swap (*234#)",
-          "smsId": "sms_till_sim_swap_234",
-          "adviceText": "Advised on *234# Till SIM Swap"
-        }
-      ]
-    },
-    {
-      "id": "agent_reversal",
-      "name": "Agent Reversal",
-      "article": "DSMP-0008 / AMLF-0002",
-      "copyTitle": "Agent Reversal – Call Centre Vetting",
-      "minSecondary": 0,
-      "diyActions": [
-        {
-          "id": "diy_agent_rev_2530",
-          "label": "DIY Reversal (2530)",
-          "smsId": "sms_agent_rev_2530",
-          "adviceText": "Advised on 2530 Self-Reversal"
-        }
-      ],
-      "required": [
-        {
-          "id": "ar_agent_no",
-          "label": "Agent / Store / Till Number",
-          "len": 7,
-          "info": "[SAKA DSMP-0008 / AMLF-0002]\nAgent till number or store number initiating reversal.",
-          "role": "identifier"
-        },
-        {
-          "id": "ar_till_msisdn",
-          "label": "Till Mobile Number",
-          "len": 10,
-          "info": "[SAKA DSMP-0008]\nMSISDN attached to the agent till.",
-          "role": "identifier"
-        },
-        {
-          "id": "ar_op_name",
-          "label": "Operator Full Name",
-          "len": 0,
-          "info": "[SAKA DSMP-0008]\nFull name of operator/agent calling.",
-          "role": "primary"
-        },
-        {
-          "id": "ar_op_natid",
-          "label": "Operator National ID",
-          "len": 8,
-          "info": "[SAKA DSMP-0008]\nNational ID of operator/agent calling.",
-          "role": "primary"
-        },
-        {
-          "id": "ar_txnid",
+          "id": "rev_tid",
           "label": "Transaction ID",
           "len": 10,
-          "info": "[SAKA DSMP-0008 / AMLF-0002]\nOriginal transaction receipt code to be reversed.",
-          "role": "identifier"
+          "mpesaTxn": "tid",
+          "info": "[SAKA MRMM-0003]\n10-character alphanumeric transaction reference (e.g. TGI7...).",
+          "role": "identifier",
+          "short": "TXN ID"
         },
         {
-          "id": "ar_amount",
-          "label": "Transaction Amount",
-          "len": 0,
-          "info": "[SAKA DSMP-0008]\nAmount of deposit/withdrawal to be reversed.",
-          "role": "identifier"
-        },
-        {
-          "id": "ar_txntype",
-          "label": "Transaction Type",
-          "len": 0,
-          "info": "[SAKA DSMP-0008]\nCustomer Deposit, Customer Withdrawal, or Bamba Airtime.",
-          "role": "identifier"
-        },
-        {
-          "id": "ar_customer_no",
-          "label": "Customer Mobile Number",
+          "id": "rev_sender_msisdn",
+          "label": "Sender Number",
           "len": 10,
-          "info": "[SAKA DSMP-0008]\nCustomer MSISDN who received wrong deposit or did wrong withdrawal.",
+          "mpesaTxn": "msisdn",
+          "info": "[SAKA MRMM-0003]\nMSISDN of the person who initiated the transaction.",
+          "role": "identifier",
+          "phone": true,
+          "short": "Sender No"
+        },
+        {
+          "id": "rev_sender_name",
+          "label": "Sender Name // 2 Names",
+          "len": 0,
+          "mpesaTxn": "customerName",
+          "info": "[SAKA MRMM-0003]\nConfirm ownership using Customer Name as per M-PESA G3. Accept if customer gives 2 correct names.",
+          "role": "primary"
+        },
+        {
+          "id": "rev_amount",
+          "label": "Amount",
+          "len": 0,
+          "mpesaTxn": "amount",
+          "info": "[SAKA MRMM-0003]\nExact amount sent in the transaction.",
+          "role": "identifier",
+          "kind": "money"
+        },
+        {
+          "id": "rev_recipient",
+          "label": "Recipient Number / Till",
+          "len": 0,
+          "mpesaTxn": "recipient",
+          "info": "[SAKA MRMM-0003 / LBCF-0003]\nParty B phone number, Buy Goods Till number, or Pochi wallet.",
+          "role": "identifier",
+          "short": "Recipient"
+        },
+        {
+          "id": "rev_date_time",
+          "label": "Date & Time // <30 days",
+          "len": 0,
+          "mpesaTxn": "dateTime",
+          "info": "[SAKA MRMM-0003 / MALP-0001]\nTransaction must be within last 30 days for M-PESA P2P.",
           "role": "identifier"
         }
       ],
       "optional": [
         {
-          "id": "ar_within_1hr",
-          "label": "Within 1 Hour Window",
+          "id": "rev_call_inactive",
+          "label": "Not Active // IN-Data",
           "len": 0,
-          "info": "[SAKA DSMP-0008]\nWithin 1h: eligible for 2530 DIY reversal. Past 1h: assisted reversal on call.",
+          "tip": "Calling number not active on IN-Data, call from active line. Expiry status is fine.",
+          "info": "[SAKA MRMM-0003]\nCalling number must be active on IN-Data (Active or Expiry state). If inactive or terminated, decline reversal request.",
+          "excludeFromCount": true,
+          "itemType": "policy",
+          "compactChip": true,
+          "attachTo": "rev_callno",
+          "violationAdvice": "Calling number is not active on IN-Data. Declined and advised customer to call back with an active line.",
+          "role": "policy",
+          "noteText": "Declined, calling no. not active on IN data, call from active line"
+        },
+        {
+          "id": "rev_call_roam",
+          "label": "Roaming // VLR ≠ 254",
+          "len": 0,
+          "tip": "Calling number is roaming, customer to email customercare@safaricom.co.ke.",
+          "info": "[SAKA MRMM-0003 / ROIE-0010]\nIf SAWA VLR does not start with 254, caller is roaming. Decline and advise to email customercare@safaricom.co.ke.",
+          "excludeFromCount": true,
+          "itemType": "policy",
+          "compactChip": true,
+          "attachTo": "rev_callno",
+          "violationAdvice": "Calling number is roaming (VLR non-254). Referred customer to write to customercare@safaricom.co.ke as per roaming procedure.",
+          "role": "policy",
+          "noteText": "Declined, calling no. roaming, email customercare"
+        },
+        {
+          "id": "rev_type",
+          "label": "Reversal Type",
+          "len": 0,
+          "mpesaTxn": "type",
+          "info": "[SAKA MRMM-0003]\nSpecify transaction type: P2P, LNM Till, or Pochi la Biashara.",
+          "role": "identifier"
+        },
+        {
+          "id": "rev_sr_num",
+          "label": "SR Number // 72h SLA",
+          "len": 0,
+          "info": "[SAKA LBCF-0003 / LPPP-0014]\nService Request number if escalated to LNM/Admin team (72h SLA). Normal P2P SLA is 2 hours.",
+          "role": "identifier",
+          "short": "SR No"
+        }
+      ],
+      "comments": [
+        "P2P reversal initiated on G3. Verified sender names and transaction within 30 days. Advised on 2h SLA.",
+        "Buy Goods / Till Reversal requested. Verified transaction details. Escalated to Merchant Support via SR (72h SLA).",
+        "Transaction older than 30 days. Advised customer to liaise directly with recipient or police.",
+        "Funds already utilized by recipient on M-PESA. Advised sender to liaise directly with recipient or report to police."
+      ],
+      "diyActions": [
+        {
+          "id": "diy_hakikisha",
+          "label": "Hakikisha",
+          "adviceText": "Educated customer on Hakikisha verification",
+          "smsId": "sms_hakikisha_stop",
+          "smsSince": 20
+        },
+        {
+          "id": "diy_reversal_456",
+          "label": "DIY Reversal (456)",
+          "adviceText": "Educated on DIY reversal 456",
+          "smsId": "sms_rev_456"
+        },
+        {
+          "id": "diy_till_rev_100",
+          "label": "DIY Till (*100#)",
+          "adviceText": "Educated on *100# Buy Goods self-service reversal",
+          "smsId": "sms_till_rev_100"
+        }
+      ],
+      "copyTitle": "M-PESA Reversal – Vetting",
+      "shortName": "Reversal"
+    },
+    {
+      "id": "till_puk_aggregated",
+      "name": "Till PUK (Aggregated Merchant)",
+      "article": "PUDA-0006",
+      "minSecondary": 0,
+      "required": [
+        {
+          "id": "tpa_callno",
+          "label": "Calling Number // Finance Contact",
+          "len": 10,
+          "info": "[SAKA PUDA-0006]\nMerchant should call from the nominated number or finance contact number. Confirm on G3 that the number is correct.\nTop Organization Name is the aggregator, e.g. a bank or KopoKopo.",
+          "role": "identifier",
+          "phone": true,
+          "caller": true,
+          "short": "Calling No"
+        },
+        {
+          "id": "tpa_till_msisdn",
+          "label": "Till Line Needing PUK",
+          "len": 10,
+          "info": "[SAKA PUDA-0006]\nTill notification number that is blocked.",
+          "role": "identifier",
+          "phone": true,
+          "short": "Till Line"
+        },
+        {
+          "id": "tpa_fin_name",
+          "label": "Finance Contact Name // G3",
+          "len": 0,
+          "info": "[SAKA PUDA-0006]\nNames as per finance contact details on G3.",
+          "role": "primary",
+          "short": "Finance Name"
+        },
+        {
+          "id": "tpa_fin_id",
+          "label": "Finance Contact ID // G3",
+          "len": 0,
+          "info": "[SAKA PUDA-0006]\nID number of the finance contact.",
+          "role": "primary",
+          "short": "Finance ID"
+        },
+        {
+          "id": "tpa_storeno",
+          "label": "Store Number // G3",
+          "len": 0,
+          "info": "[SAKA PUDA-0006]\nAs shown on G3.",
+          "role": "primary",
+          "short": "Store No"
+        },
+        {
+          "id": "tpa_tillno",
+          "label": "Till Number // G3",
+          "len": 0,
+          "info": "[SAKA PUDA-0006]\nMerchant till number.",
+          "role": "primary",
+          "short": "Till No"
+        }
+      ],
+      "optional": [
+        {
+          "id": "tpa_no_finance",
+          "label": "No Finance Contact // G3",
+          "len": 0,
+          "tip": "No finance contact on G3, get PUK from aggregator or acquirer.",
+          "info": "[SAKA PUDA-0006]\nWhere finance contact details are not available on G3, refer the merchant to their aggregator or acquirer.",
+          "excludeFromCount": true,
+          "itemType": "policy",
+          "compactChip": true,
+          "attachTo": "tpa_callno",
+          "violationAdvice": "No finance contact on G3. Referred to their aggregator / acquirer for the PUK.",
+          "role": "policy",
+          "since": 4,
+          "noteText": "Declined, no finance contact on G3, get PUK from aggregator or acquirer"
+        },
+        {
+          "id": "tpa_standalone",
+          "label": "Standalone Org // G3",
+          "len": 0,
+          "tip": "Standalone organization, refer to RC with signed letter, or email M-PESABusiness@Safaricom.co.ke from the address on G3.",
+          "info": "[SAKA PUDA-0006]\nStandalone organizations are served at Retail with an official signed letter, or by email from the address on G3.",
+          "excludeFromCount": true,
+          "itemType": "policy",
+          "compactChip": true,
+          "attachTo": "tpa_callno",
+          "violationAdvice": "Standalone organization. Referred to Retail with an official letter, or to email M-PESABusiness@Safaricom.co.ke from the address on G3.",
+          "role": "policy",
+          "since": 4,
+          "noteText": "Declined, standalone org, visit RC with official letter or email M-PESABusiness from address on G3"
+        },
+        {
+          "id": "tpa_agent",
+          "label": "M-PESA Agent Line",
+          "len": 0,
+          "tip": "M-PESA agent line, get PUK from their head office on Dealer Portal.",
+          "info": "[SAKA PUDA-0006]\nAgent PUKs are generated by the head office on Dealer Portal.",
+          "excludeFromCount": true,
+          "itemType": "policy",
+          "compactChip": true,
+          "attachTo": "tpa_callno",
+          "violationAdvice": "M-PESA agent line. Advised to contact their head office for the PUK via Dealer Portal.",
+          "role": "policy",
+          "since": 4,
+          "noteText": "Declined, M-PESA agent line, get PUK from head office via Dealer Portal"
+        },
+        {
+          "id": "tpa_surepay",
+          "label": "Surepay / WFP SIM",
+          "len": 0,
+          "tip": "SIM belongs to a partner, get PUK from that organization. WFP customers flash 0707 722 446, 9AM to 4PM.",
+          "info": "[SAKA PUDA-0006]\nSurepay and Bamba Chakula lines belong to the partner organization. WFP beneficiaries can flash 0707 722 446, 9AM to 4PM daily.",
+          "excludeFromCount": true,
+          "itemType": "policy",
+          "compactChip": true,
+          "attachTo": "tpa_callno",
+          "violationAdvice": "Partner-owned SIM. Referred to the issuing organization for the PUK.",
+          "role": "policy",
+          "since": 4,
+          "noteText": "Declined, partner-owned SIM, get PUK from issuing organization"
+        },
+        {
+          "id": "tpa_contact",
+          "label": "Email / Mobile // If on G3",
+          "len": 0,
+          "info": "[SAKA PUDA-0006]\nConfirm the email address or mobile number where available on G3.",
+          "role": "primary"
+        },
+        {
+          "id": "tpa_sent",
+          "label": "PUK Issued // Unlock steps given",
+          "len": 0,
+          "info": "[SAKA PUDA-0006]\nIssue the PUK after vetting and advise the merchant on how to unlock the SIM.",
+          "excludeFromCount": true,
+          "itemType": "action",
+          "role": "action"
+        }
+      ],
+      "comments": [
+        "Finance contact vetted on G3 details. Till PUK issued and advised on how to unlock the SIM."
+      ],
+      "copyTitle": "Till PUK (Aggregated Merchant) – Call Centre Vetting",
+      "since": 4,
+      "shortName": "Till PUK (aggregated)"
+    },
+    {
+      "id": "unbar",
+      "name": "Line Unbarring (Self Only)",
+      "article": "BADD-0003",
+      "minSecondary": 2,
+      "required": [
+        {
+          "id": "unb_callno",
+          "label": "Calling Number",
+          "len": 10,
+          "info": "[SAKA BADD-0003]\nCalling number must be active on IN-Data.",
+          "role": "identifier",
+          "phone": true,
+          "caller": true,
+          "short": "Calling No"
+        },
+        {
+          "id": "unb_msisdn",
+          "label": "Line to Unbar",
+          "len": 10,
+          "info": "[SAKA BADD-0003]\nLine to be resumed/unbarred. Self only! Third parties cannot unbar a line.",
+          "role": "identifier",
+          "phone": true
+        },
+        {
+          "id": "unb_name",
+          "label": "Full Names // View 360",
+          "len": 0,
+          "info": "[SAKA VMDA-0001]\nFull names as registered on View 360.",
+          "v360": "fullName",
+          "role": "primary",
+          "kind": "name",
+          "short": "Name"
+        },
+        {
+          "id": "unb_idnum",
+          "label": "ID Number",
+          "len": 8,
+          "info": "[SAKA VMDA-0001]\nOriginal registered document number.",
+          "v360": "idNumber",
+          "role": "primary",
+          "lenAlt": [
+            7
+          ],
+          "kind": "id",
+          "short": "ID"
+        },
+        {
+          "id": "unb_yob",
+          "label": "Year of Birth",
+          "len": 4,
+          "info": "[SAKA VMDA-0001]\nYear of birth of line owner.",
+          "v360": "yob",
+          "role": "primary",
+          "kind": "year",
+          "short": "YOB"
+        }
+      ],
+      "optional": [
+        {
+          "id": "unb_call_inactive",
+          "label": "Not Active // IN-Data",
+          "len": 0,
+          "tip": "Calling number not active, call from active line.",
+          "info": "[SAKA BADD-0003]\nCalling number must be active on IN-Data.",
+          "excludeFromCount": true,
+          "itemType": "policy",
+          "compactChip": true,
+          "attachTo": "unb_callno",
+          "violationAdvice": "Calling number not active on IN-Data. Customer advised to call back from an active line.",
+          "role": "policy",
+          "noteText": "Declined, calling no. not active on IN data, call from active line"
+        },
+        {
+          "id": "unb_check_keycom",
+          "label": "Siebel Comments // Clean Tag",
+          "len": 0,
+          "tip": "Siebel key comment says phone stolen or refer to Retail, refer to RC.",
+          "info": "[SAKA BADD-0003]\nCRITICAL PRE-CHECK: Check Siebel key comments. If comment reads \"Phone stolen, Refer to Retail for Unbarring\", line can ONLY be unbarred at Retail. Do NOT unbar at Call Center!",
+          "excludeFromCount": true,
+          "itemType": "policy",
+          "compactChip": true,
+          "attachTo": "unb_msisdn",
+          "violationAdvice": "Siebel key comments indicate phone stolen. Line can ONLY be unbarred at Retail as per policy.",
+          "role": "policy",
+          "noteText": "Declined, Siebel comment says phone stolen, visit RC"
+        },
+        {
+          "id": "unb_airtime_bal",
+          "label": "Airtime Balance",
+          "len": 0,
+          "info": "[SAKA VMDA-0001]\nAirtime balance on CBS IN-Data.",
+          "role": "secondary",
+          "kind": "money",
+          "short": "Airtime"
+        },
+        {
+          "id": "unb_mpesa_bal",
+          "label": "M-PESA Balance",
+          "was": ["M-PESA Balance // SAKA Margins"],
+          "len": 0,
+          "info": "[SAKA VMDA-0001]\nAllowed margins:\n• 1 – 100: ±10\n• 101 – 1,000: ±50\n• 1,001 – 10,000: ±100\n• > 10,001: ±10%",
+          "role": "secondary",
+          "v360": "mpesaBalance",
+          "kind": "money",
+          "short": "M-PESA Bal"
+        },
+        {
+          "id": "unb_fuliza_limit",
+          "label": "Fuliza Limit",
+          "was": ["Fuliza Limit // SAKA CBS"],
+          "len": 0,
+          "info": "[SAKA VMDA-0001]\nAccurate Fuliza overdraft limit required. Do NOT use if customer has not opted in.",
+          "role": "secondary",
+          "v360": "fulizaLimit",
+          "kind": "money",
+          "short": "Fuliza"
+        },
+        {
+          "id": "unb_mshwari_limit",
+          "label": "M-Shwari Limit",
+          "was": ["M-Shwari Limit // SAKA CBS"],
+          "len": 0,
+          "info": "[SAKA VMDA-0001]\nAccurate M-Shwari loan limit required. Do NOT use if customer has not opted in.",
+          "role": "secondary",
+          "v360": "mshwariLimit",
+          "kind": "money",
+          "short": "M-Shwari"
+        },
+        {
+          "id": "unb_kcb_limit",
+          "label": "KCB M-PESA Limit",
+          "was": ["KCB M-PESA Limit // SAKA CBS"],
+          "len": 0,
+          "info": "[SAKA VMDA-0001]\nAccurate KCB M-PESA loan limit required. Do NOT use if customer has not opted in.",
+          "role": "secondary",
+          "v360": "kcbLimit",
+          "kind": "money",
+          "short": "KCB"
+        },
+        {
+          "id": "unb_fdn1",
+          "label": "FDN 1 // 2x in 3 mos",
+          "len": 10,
+          "group": "fdn",
+          "groupLabel": "FDN 1 & 2",
+          "info": "[SAKA VMDA-0001]\nFrequently Dialled Number: MO call/SMS 2x in last 3 months.",
+          "role": "secondary",
+          "v360": "fdns",
+          "phone": true
+        },
+        {
+          "id": "unb_fdn2",
+          "label": "FDN 2 // 2x in 3 mos",
+          "len": 10,
+          "group": "fdn",
+          "groupLabel": "FDN 1 & 2",
+          "info": "[SAKA VMDA-0001]\nSecond FDN. FDN 1 & 2 together count as 1 pass.",
+          "role": "secondary",
+          "v360": "fdns",
+          "phone": true
+        },
+        {
+          "id": "unb_regdate",
+          "label": "Registration Date // Month & Year",
+          "len": 0,
+          "info": "[SAKA VMDA-0001]\nMonth and Year of registration.",
+          "role": "secondary",
+          "v360": "lineRegDate|mpesaRegDate",
+          "short": "Reg Date"
+        },
+        {
+          "id": "unb_mpesa_txn1",
+          "label": "Self-Txn 1 // Last 30d",
+          "len": 0,
+          "group": "self_txn",
+          "groupLabel": "Self-Txn 1 & 2",
+          "info": "[SAKA BADD-0003 / VMDA-0001]\nSelf-initiated M-PESA transaction from customer account in last 30 days. Must provide Amount, Date/Time, and Recipient name. (2 txns count as 1 pass).",
           "role": "secondary"
         },
         {
-          "id": "ar_srno",
-          "label": "SR Number // 72h SLA",
+          "id": "unb_mpesa_txn2",
+          "label": "Self-Txn 2 // Last 30d",
           "len": 0,
-          "info": "[SAKA DSMP-0008]\nSR Cat: MPESA services, Type: Reversal- No funds at Agent, Item: no Funds at MPESA Agent dealer (72h SLA).",
-          "role": "identifier"
+          "group": "self_txn",
+          "groupLabel": "Self-Txn 1 & 2",
+          "info": "[SAKA BADD-0003 / VMDA-0001]\nSecond self-initiated M-PESA transaction in last 30 days.",
+          "role": "secondary"
         },
         {
-          "id": "ar_reason",
-          "label": "Reason for Reversal",
+          "id": "unb_bundle",
+          "label": "Last Bundle Purchase",
           "len": 0,
-          "info": "[SAKA DSMP-0008]\nWrong customer number, excess amount, or customer cancelled.",
-          "role": "identifier"
+          "info": "[SAKA VMDA-0001]\nCustomer to provide bundle name or price purchased.",
+          "role": "secondary",
+          "since": 6,
+          "short": "Last Bundle"
+        },
+        {
+          "id": "unb_bundle_plan",
+          "label": "Active Bundle Plan // Data / Voice",
+          "len": 0,
+          "info": "[SAKA VMDA-0001]\nCustomer active recurring or purchased bundle plan name / price.",
+          "role": "secondary",
+          "v360": "bundles",
+          "short": "Bundle Plan"
+        },
+        {
+          "id": "unb_storo",
+          "label": "Storo Target // Prepay CBS",
+          "len": 0,
+          "info": "[SAKA VMDA-0001]\nDaily Storo Bonus target amount for prepay subscribers.",
+          "role": "secondary",
+          "kind": "money"
+        },
+        {
+          "id": "unb_hlr_resume",
+          "label": "HLR & Siebel Resumed // PIN 0000",
+          "len": 0,
+          "info": "[SAKA BADD-0003]\nLine resumed on Siebel & HLR operator barring cleared. Advise customer on default barring PIN 0000.",
+          "excludeFromCount": true,
+          "itemType": "action",
+          "role": "action"
         }
       ],
       "comments": [
-        "Agent verified with Till, Operator Name, ID and TXN ID. Reversal initiated on call (outside 1-hour self-reversal window).",
-        "Advised agent to use 2530 self-reversal on till (transaction within 1 hour). SMS sent.",
-        "Wrong recipient has insufficient funds. SR raised to Support per DSMP-0008 (72h SLA).",
-        "Till not whitelisted for 2530. Whitelist template initiated per DSMP-0008."
+        "Vetted for line unbarring. Siebel checked (no fraud tag), line resumed and HLR cleared. Advised on PIN 0000.",
+        "Siebel key comment reads \"Phone stolen\". Advised customer line can only be unbarred at RC with original ID.",
+        "Customer failed secondary vetting for unbarring. Advised to confirm 2 account details and call back."
+      ],
+      "copyTitle": "Line Unbarring (Self Only) – Vetting",
+      "orderSince": 5,
+      "shortName": "Unbarring",
+      "commentEdits": [
+        {
+          "from": "Siebel key comment reads \"Phone stolen\". Advised customer line can only be unbarred at Retail with original ID.",
+          "to": "Siebel key comment reads \"Phone stolen\". Advised customer line can only be unbarred at RC with original ID."
+        }
       ]
     }
   ],
@@ -2335,81 +3235,109 @@
     {
       "id": "sms_paybill_rev",
       "title": "Paybill Merchant Contact Details",
-      "text": "Jambo, kindly contact {ORGANIZATION} on {PHONE} for reversal request of transaction {TXN CODE}. Safaricom.",
-      "unpinnedVars": ["TXN CODE"],
+      "text": "Jambo, kindly contact {ORGANIZATION} on {PHONE} for reversal request of transaction {TXN CODE}. Thank you.",
+      "unpinnedVars": [
+        "TXN CODE"
+      ],
       "version": 2
     },
     {
       "id": "sms_rev_456",
       "title": "M-PESA Self-Service Reversal (456)",
-      "text": "Jambo, you can reverse a wrong M-PESA transaction by forwarding the M-PESA transaction message to 456. Safaricom.",
+      "text": "Jambo, to reverse a wrong M-PESA transaction, forward the M-PESA message to 456 within 24 hours. Thank you.",
+      "was": [
+        "Jambo, you can reverse a wrong M-PESA transaction by forwarding the M-PESA transaction message to 456. Thank you."
+      ],
       "version": 2
     },
     {
       "id": "sms_pin_334",
       "title": "M-PESA Self PIN Unlock (*334#)",
-      "text": "Jambo, to unlock your M-PESA PIN, dial *334# > My Account > Unlock M-PESA PIN > Enter your ID Number. Safaricom.",
+      "text": "Jambo, to unlock your M-PESA PIN, dial *334# > My Account > Unlock M-PESA PIN > Enter your M-PESA ID number. Thank you.",
+      "was": [
+        "Jambo, to unlock your M-PESA PIN, dial *334# > My Account > Unlock M-PESA PIN > Enter your ID Number. Thank you."
+      ],
       "version": 2
     },
     {
       "id": "sms_puk_100",
       "title": "Self-Service PUK Retrieval (*100# / *456#)",
-      "text": "Jambo, to get PUK for a blocked line, dial *100# or *456# from another line > Get PUK > Enter mobile number > Enter ID number. Safaricom.",
+      "text": "Jambo, to get PUK for the blocked line, dial *100# or *456# from a different line > Get PUK > Enter mobile number > Enter ID number. Thank you.",
+      "was": [
+        "Jambo, to get PUK for a blocked line, dial *100# or *456# from another line > Get PUK > Enter mobile number > Enter ID number. Thank you."
+      ],
       "version": 2
     },
     {
       "id": "sms_puk_issuance",
       "title": "PUK Number Issuance to Caller",
-      "text": "Jambo, your PUK number for {MSISDN} is {PUK}. Do not share your PIN or PUK with anyone. Safaricom.",
-      "unpinnedVars": ["MSISDN", "PUK"],
+      "text": "Jambo, your PUK number for {MSISDN} is {PUK}. Do not share your PIN or PUK with anyone. Thank you.",
+      "unpinnedVars": [
+        "MSISDN",
+        "PUK"
+      ],
       "version": 2
     },
     {
       "id": "sms_pin_manager_334",
       "title": "M-PESA PIN Manager (*334#)",
-      "text": "Jambo, to set security questions or reset your forgotten M-PESA PIN, dial *334# > My Account > M-PESA PIN Manager and follow the prompts. Safaricom.",
+      "text": "Jambo, to set security questions or reset your forgotten M-PESA PIN, dial *334# > My Account > M-PESA PIN Manager and follow the prompts. Thank you.",
       "version": 2
     },
     {
       "id": "sms_till_rev_100",
       "title": "Buy Goods / Till Reversal (*100#)",
-      "text": "Jambo, to reverse a wrong Buy Goods transaction, dial *100# > Mpesa/Reversal > Reverse Buy Goods Transaction and follow the prompts. Safaricom.",
+      "text": "Jambo, to reverse a wrong Buy Goods transaction, dial *100# > Mpesa/Reversal > Reverse Buy Goods Transaction and follow the prompts. Thank you.",
       "version": 2
     },
     {
       "id": "sms_agent_rev_2530",
       "title": "Agent Self-Reversal (2530)",
-      "text": "Jambo, M-PESA agents can reverse wrong customer deposits and withdrawals within 1 hour by forwarding the transaction SMS to 2530. Safaricom.",
+      "text": "Jambo, M-PESA agents can reverse wrong customer deposits and withdrawals within 1 hour by forwarding the transaction SMS to 2530. Thank you.",
       "version": 2
     },
     {
       "id": "sms_till_sim_swap_234",
       "title": "Till Self SIM Swap (*234#)",
-      "text": "Jambo, to swap your Till notification SIM, dial *234# from the Nominated Number > M-PESA Business Till > Account Services > SIM Swap, or use the M-PESA Business App. Safaricom.",
+      "text": "Jambo, to swap your Till notification SIM, dial *234# from the Nominated Number > M-PESA Business Till > Account Services > SIM Swap, or use the M-PESA Business App. Thank you.",
       "version": 2
     },
     {
       "id": "sms_statement_334",
       "title": "M-PESA Statement DIY (*334# / App)",
-      "text": "Jambo, to get your M-PESA statement, dial *334# > My Account > M-PESA Statement or download it via the M-PESA App / MySafaricom App. Safaricom.",
+      "text": "Jambo, for M-PESA statement, dial *334# > My Account > M-PESA Statement > Request statement > Full statement > Period > Email > M-PESA PIN. Thank you.",
+      "was": [
+        "Jambo, to get your M-PESA statement, dial *334# > My Account > M-PESA Statement > Request statement > Full statement > Select period > Enter email address > Enter M-PESA PIN. You will get a 6-digit code via SMS to open it. Thank you.",
+        "Jambo, to get your M-PESA statement, dial *334# > My Account > M-PESA Statement or download it via the M-PESA App / MySafaricom App. Thank you."
+      ],
       "version": 2
     },
     {
       "id": "sms_stop_promo_456",
-      "title": "Stop Promotional SMS (*456*9# / 40044)",
-      "text": "Jambo, to stop unwanted marketing SMS or manage subscriptions, dial *456*9# > Stop Promotional Messages or send STOP to 40044. Safaricom.",
+      "title": "Stop Promotional SMS (*456# / 40044)",
+      "titleWas": [
+        "Stop Promotional SMS (*456*9# / 40044)"
+      ],
+      "text": "Jambo, to stop marketing messages, dial *456# > Stop > Marketing messages, or send STOP and the exact sender name to 40044, e.g. STOP SAFARICOM. Thank you.",
+      "was": [
+        "Jambo, to stop marketing messages for free, dial *456# > Stop > Marketing messages, or send STOP and the sender name exactly as it appears to 40044, e.g. STOP SAFARICOM. Thank you.",
+        "Jambo, to stop unwanted marketing SMS or manage subscriptions, dial *456*9# > Stop Promotional Messages or send STOP to 40044. Thank you."
+      ],
       "version": 2
     },
     {
       "id": "sms_report_fraud_333",
       "title": "Report Fraud or Scam (333)",
-      "text": "Dear Customer, to report fraud or con messages, forward the message or caller number via SMS to 333 for investigation. Safaricom.",
+      "text": "Dear Customer, to report fraud, forward the fraudulent message to 333, including the number that sent it. Thank you.",
+      "was": [
+        "Dear Customer, to report fraud or con messages, forward the message or caller number via SMS to 333 for investigation. Thank you."
+      ],
       "version": 2
     },
     {
       "id": "sms_pooled_reactivation",
       "title": "Pooled Line Reactivation (*100# / *456#)",
-      "text": "Jambo, to recreate your pooled line, dial *100# > SIM Card Queries > SIM Card Reactivation or *456# from another line and enter your ID and Old SIM serial. Top up within 7 days. Safaricom.",
+      "text": "Jambo, to recreate your pooled line, dial *100# > SIM Card Queries > SIM Card Reactivation or *456# from another line and enter your ID and Old SIM serial. Top up within 7 days. Thank you.",
       "version": 2
     },
     {
@@ -2417,6 +3345,191 @@
       "title": "Inaudible Call / Voice Break Reversal",
       "text": "Jambo, sorry we cannot hear you on call. Dial 100, 200 or 234 for assistance or call us from a different phone. To reverse M-PESA forward the message to 456. Thank you.",
       "version": 2
+    },
+    {
+      "id": "sms_pin_secondary_334",
+      "title": "M-PESA PIN Reset via Secondary Number (*334#)",
+      "text": "Jambo, to reset your M-PESA PIN, dial *334# > My Account > M-PESA PIN Manager > Forgot M-PESA PIN > Enter ID Number > Use Secondary Number. The secondary number must be a Safaricom line registered in your name. Thank you.",
+      "version": 2
+    },
+    {
+      "id": "sms_caller_notifier",
+      "title": "Caller Notifier (**62*0722188188#)",
+      "text": "Dear Customer, to get missed call alerts and notify callers when you become available, dial **62*0722188188# then press Call. Thank you.",
+      "was": [
+        "Dear Customer, to activate Caller Notifier and receive missed call alerts while also notifying callers when you become available, dial **62*0722188188# then press Call. Thank you."
+      ],
+      "version": 2
+    },
+    {
+      "id": "sms_missed_call_alert",
+      "title": "Missed Call Alert (**62*0722199199#)",
+      "text": "Dear Customer, to activate Missed Call Alert and receive SMS notifications of calls missed while unreachable, dial **62*0722199199# then press Call. Thank you.",
+      "version": 2
+    },
+    {
+      "id": "sms_hakikisha_stop",
+      "title": "Hakikisha (Stop a Wrong Transaction)",
+      "text": "Jambo, M-PESA shows the recipient's name before sending money. If correct, select Yes to send. If wrong, select No to stop the transaction. Thank you.",
+      "was": [
+        "Jambo, M-PESA now indicates the name of the person or organization to whom you are sending money. To STOP a wrong transaction, type any letter and send. Thank you."
+      ],
+      "version": 2
+    },
+    {
+      "id": "sms_pin_forgot_334",
+      "title": "Forgot M-PESA PIN (*334#)",
+      "text": "Jambo, to reset M-PESA PIN, dial *334# > My Account > M-PESA PIN Manager > Forgot M-PESA PIN > Enter ID > Use Secondary Number or Security Questions. Thank you.",
+      "was": [
+        "Jambo, to reset your M-PESA PIN, dial *334# > My Account > M-PESA PIN Manager > Forgot M-PESA PIN > Enter ID number > Use Secondary Number or Answer Security Questions. The secondary number must be a Safaricom line registered in your name. Thank you."
+      ],
+      "version": 2
+    },
+    {
+      "id": "sms_pin_change_334",
+      "title": "Change M-PESA PIN (*334#)",
+      "text": "Jambo, to change your M-PESA PIN, dial *334# > My Account > M-PESA PIN Manager > Change M-PESA PIN and follow the prompts. Thank you.",
+      "version": 2
     }
-  ]
+  ],
+  "quickNotes": {
+    "extras": [
+      {
+        "id": "diy",
+        "name": "DIY",
+        "start": "sent"
+      },
+      {
+        "id": "hakikisha",
+        "name": "Hakikisha",
+        "start": "educated"
+      }
+    ],
+    "notes": [
+      {
+        "id": "reversal_initiated",
+        "name": "Reversal initiated",
+        "text": "Reversal initiated",
+        "sla": "2h"
+      },
+      {
+        "id": "reversal_initiated",
+        "name": "Reversal initiated",
+        "text": "Reversal initiated",
+        "sla": "72h"
+      },
+      {
+        "id": "sr_raised",
+        "name": "SR raised",
+        "text": "SR raised",
+        "sla": "72h"
+      },
+      {
+        "id": "sr_raised",
+        "name": "SR raised",
+        "text": "SR raised",
+        "sla": "168h"
+      },
+      {
+        "id": "report_police",
+        "name": "Report to police",
+        "text": "Advised to liaise with recipient or report to police",
+        "label": "Liaise with recipient or report to police"
+      }
+    ],
+    "groups": [
+      {
+        "title": "M-PESA",
+        "guides": [
+          {
+            "title": "456 Reversal",
+            "sms": "sms_rev_456",
+            "educated": "Educated on DIY reversal 456",
+            "sent": "DIY reversal 456 sent via SMS"
+          },
+          {
+            "title": "Hakikisha",
+            "sms": "sms_hakikisha_stop",
+            "educated": "Educated on Hakikisha",
+            "sent": "Hakikisha sent via SMS"
+          },
+          {
+            "title": "Unlock PIN",
+            "sms": "sms_pin_334",
+            "educated": "Educated on DIY PIN unlock *334#",
+            "sent": "DIY PIN unlock *334# sent via SMS"
+          },
+          {
+            "title": "Forgot PIN",
+            "sms": "sms_pin_forgot_334",
+            "educated": "Educated on DIY PIN reset *334#",
+            "sent": "DIY PIN reset *334# sent via SMS"
+          },
+          {
+            "title": "Change PIN",
+            "sms": "sms_pin_change_334",
+            "educated": "Educated on DIY PIN change *334#",
+            "sent": "DIY PIN change *334# sent via SMS"
+          },
+          {
+            "title": "DIY Statement",
+            "sms": "sms_statement_334",
+            "educated": "Educated on DIY statement *334#",
+            "sent": "DIY statement *334# sent via SMS"
+          }
+        ]
+      },
+      {
+        "title": "PUK and calls",
+        "guides": [
+          {
+            "title": "PUK",
+            "sms": "sms_puk_100",
+            "educated": "Educated on DIY PUK *100# / *456#",
+            "sent": "DIY PUK *100# / *456# sent via SMS"
+          },
+          {
+            "title": "Send PUK",
+            "sms": "sms_puk_issuance",
+            "educated": "PUK sent via SMS",
+            "sent": "PUK sent via SMS",
+            "ask": {
+              "number": "MSISDN",
+              "code": "PUK",
+              "codeLength": 8
+            }
+          },
+          {
+            "title": "Caller Notifier",
+            "sms": "sms_caller_notifier",
+            "educated": "Educated on DIY Caller Notifier",
+            "sent": "DIY Caller Notifier sent via SMS"
+          },
+          {
+            "title": "Missed Call Alert",
+            "sms": "sms_missed_call_alert",
+            "educated": "Educated on DIY Missed Call Alert",
+            "sent": "DIY Missed Call Alert sent via SMS"
+          }
+        ]
+      },
+      {
+        "title": "Fraud and promos",
+        "guides": [
+          {
+            "title": "Report Fraud",
+            "sms": "sms_report_fraud_333",
+            "educated": "Educated on reporting fraud to 333",
+            "sent": "Fraud reporting 333 sent via SMS"
+          },
+          {
+            "title": "Stop Promos",
+            "sms": "sms_stop_promo_456",
+            "educated": "Educated on DIY stop promo SMS *456#",
+            "sent": "DIY stop promo SMS *456# sent via SMS"
+          }
+        ]
+      }
+    ]
+  }
 }

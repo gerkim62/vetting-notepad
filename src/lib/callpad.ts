@@ -1,17 +1,15 @@
-/**
- * Smart Free-Text CallPad Component
- * Floating scratchpad with gutter line numbers, per-line copy, wrap mode,
- * debounced storage sync, dynamic height, two-step animated trash clear,
- * and compact 200px responsive layout.
- */
+/** Callpad: a floating scratchpad. */
 
 import { renderIcon } from './icons.js';
 
 export interface CallPadOptions {
   container: HTMLElement;
-  initialLines?: string[];
+  /** The text of every pad, and which one is open. */
+  initialPads?: string[];
+  initialOpen?: number;
   initialWrap?: boolean;
-  onSave?: (lines: string[]) => void;
+  onSave?: (pads: string[], open: number) => void;
+  onClose?: () => void;
   onSaveWrap?: (wrap: boolean) => void;
   onCopy?: (text: string) => Promise<boolean>;
 }
@@ -24,36 +22,6 @@ export function formatCallPadCopyAll(lines?: unknown[]): string {
   return lines
     .filter((l): l is string => typeof l === 'string' && l.trim().length > 0)
     .join('\n');
-}
-
-/**
- * Calculates total character count across all lines.
- */
-export function getCharCount(lines?: unknown[]): number {
-  if (!Array.isArray(lines)) return 0;
-  let count = 0;
-  for (const l of lines) {
-    if (typeof l === 'string') count += l.length;
-  }
-  return count;
-}
-
-/**
- * Splits pasted multi-line text and merges with existing text around selection.
- */
-export function splitMergePaste(
-  currentValue: string,
-  selectionStart: number,
-  selectionEnd: number,
-  pastedText: string
-): string[] {
-  const parts = pastedText.split(/\r?\n/);
-  const before = currentValue.slice(0, selectionStart);
-  const after = currentValue.slice(selectionEnd);
-  parts[0] = before + parts[0];
-  const last = parts.length - 1;
-  parts[last] = parts[last] + after;
-  return parts;
 }
 
 /**
@@ -131,434 +99,343 @@ export function serializeCallPad(lines?: unknown[]): string[] {
   return res.length > 0 ? res : [''];
 }
 
+/** Reads the saved pads. Without any, `fallback` is the only one. */
+export function readPads(saved: unknown, fallback: string[]): { pads: string[]; open: number } {
+  const has = typeof saved === 'object' && saved !== null;
+  const list: unknown = has ? Reflect.get(saved, 'pads') : null;
+  const pads = Array.isArray(list) ? list.filter((p): p is string => typeof p === 'string') : [];
+  if (!pads.length) return { pads: [fallback.join('\n')], open: 0 };
+  const open: unknown = has ? Reflect.get(saved, 'open') : 0;
+  return { pads, open: typeof open === 'number' && open in pads ? open : 0 };
+}
+
+/** As many tabs as fit on a narrow panel. */
+const MAX_PADS = 6;
+const COPIED_MS = 1100;
+const CLEAR_ARM_MS = 2500;
+const SAVE_AFTER_MS = 200;
+const COPY_ICON = renderIcon('Copy', { size: 11 });
+const DONE_ICON = renderIcon('Check', { size: 11, strokeWidth: 2.5 });
+
+/**
+ * Scratchpads in tabs, with line numbers and a copy button on every line.
+ * All the text is in one text box, so highlighting, undo and the arrow keys work as anywhere else. Under it lies the same
+ * text again, invisible and with the same line breaks, which holds the numbers and the buttons at the height of their line.
+ */
 export class SmartCallPad {
-  container: HTMLElement;
-  lines: string[];
   wrap: boolean;
-  onSave: (lines: string[]) => void;
-  onSaveWrap: (wrap: boolean) => void;
-  onCopy: (text: string) => Promise<boolean>;
-
-  saveTimeout: ReturnType<typeof setTimeout> | null = null;
-  saveBadgeTimer: ReturnType<typeof setTimeout> | null = null;
-  clearArmTimer: ReturnType<typeof setTimeout> | null = null;
-  onDocClick: ((e: MouseEvent) => void) | null = null;
-
-  wrapBtn: HTMLButtonElement | null = null;
-  saveBadge: HTMLElement | null = null;
-  linesBox: HTMLElement | null = null;
-  countEl: HTMLElement | null = null;
-  clearBtn: HTMLButtonElement | null = null;
-  copyAllBtn: HTMLButtonElement | null = null;
+  private readonly container: HTMLElement;
+  private readonly onSave: (pads: string[], open: number) => void;
+  private readonly onSaveWrap: (wrap: boolean) => void;
+  private readonly onCopy: (text: string) => Promise<boolean>;
+  private readonly text: HTMLTextAreaElement;
+  private readonly rowsBox: HTMLElement;
+  private readonly linesBox: HTMLElement;
+  private readonly tabs: HTMLElement;
+  private readonly wrapBtn: HTMLElement;
+  /** The text of the open pad is the one in the text box. */
+  private pads: string[];
+  private openPad: number;
+  private readonly clearBtn: HTMLElement;
+  private readonly copyBtn: HTMLButtonElement;
+  private saveTimer: ReturnType<typeof setTimeout> | undefined;
+  private clearTimer: ReturnType<typeof setTimeout> | undefined;
+  private copiedTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(options: CallPadOptions) {
     this.container = options.container;
-    this.lines = serializeCallPad(options.initialLines);
-    this.wrap = Boolean(options.initialWrap);
+    this.wrap = options.initialWrap ?? true;
     this.onSave = options.onSave ?? (() => {});
     this.onSaveWrap = options.onSaveWrap ?? (() => {});
-    this.onCopy = options.onCopy ?? (async (text: string): Promise<boolean> => {
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
-        return true;
-      }
-      return false;
-    });
-
-    this.initDOM();
-  }
-
-  initDOM(): void {
+    this.onCopy = options.onCopy ?? (async () => false);
     this.container.innerHTML = `
       <div class="callpad-header">
-        <span class="callpad-title-wrap">
-          Callpad
-          <button type="button" class="callpad-wrap-btn" id="callpadWrapBtn" aria-pressed="${this.wrap}" title="Toggle line wrap">↩ Wrap</button>
-        </span>
-        <span class="callpad-save-status" id="callpadSaveStatus">Saved ✓</span>
+        <div class="callpad-tabs" role="group" aria-label="Callpads"></div>
+        <button type="button" class="callpad-btn callpad-btn-icon callpad-wrap-btn" id="callpadWrapBtn" title="Show long lines in full" aria-label="Show long lines in full">${renderIcon('TextWrap', { size: 12 })}</button>
+        <button type="button" class="callpad-btn callpad-btn-icon callpad-btn-trash" id="callpadBtnClear">${renderIcon('Trash2', { size: 12 })}</button>
+        <button type="button" class="callpad-btn callpad-btn-primary" id="callpadBtnCopyAll"></button>
+        <button type="button" class="callpad-btn callpad-btn-icon" id="callpadBtnClose" title="Close (Esc)" aria-label="Close Callpad">${renderIcon('X', { size: 12 })}</button>
       </div>
-      <div class="callpad-lines ${this.wrap ? 'wrap' : ''}" id="callpadLines"></div>
-      <div class="callpad-footer">
-        <span class="callpad-char-count" id="callpadCharCount">0</span>
-        <button type="button" class="callpad-btn callpad-btn-trash" id="callpadBtnClear" title="Clear all lines" aria-label="Clear all lines">
-          <svg class="trash-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path class="trash-lid" d="M3 6h18M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path>
-            <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path>
-            <line x1="10" x2="10" y1="11" y2="17"></line>
-            <line x1="14" x2="14" y1="11" y2="17"></line>
-          </svg>
-        </button>
-        <button type="button" class="callpad-btn callpad-btn-primary" id="callpadBtnCopyAll">
-          ${renderIcon('Copy', { size: 11 })}
-          <span>Copy All</span>
-        </button>
-      </div>
-    `;
+      <div class="callpad-lines" id="callpadLines">
+        <div class="callpad-sheet"><div class="callpad-rows"></div><textarea aria-label="Callpad" spellcheck="false"></textarea></div>
+      </div>`;
+    const find = <T extends HTMLElement>(selector: string, type: new () => T): T => {
+      const el = this.container.querySelector(selector);
+      if (!(el instanceof type)) throw new Error(`Callpad has no ${selector}`);
+      return el;
+    };
+    this.text = find('textarea', HTMLTextAreaElement);
+    this.rowsBox = find('.callpad-rows', HTMLElement);
+    this.linesBox = find('#callpadLines', HTMLElement);
+    this.tabs = find('.callpad-tabs', HTMLElement);
+    find('#callpadBtnClose', HTMLElement).addEventListener('click', () => options.onClose?.());
+    this.wrapBtn = find('#callpadWrapBtn', HTMLElement);
+    this.clearBtn = find('#callpadBtnClear', HTMLElement);
+    this.copyBtn = find('#callpadBtnCopyAll', HTMLButtonElement);
 
-    this.wrapBtn = this.container.querySelector('#callpadWrapBtn');
-    this.saveBadge = this.container.querySelector('#callpadSaveStatus');
-    this.linesBox = this.container.querySelector('#callpadLines');
-    this.countEl = this.container.querySelector('#callpadCharCount');
-    this.clearBtn = this.container.querySelector('#callpadBtnClear');
-    this.copyAllBtn = this.container.querySelector('#callpadBtnCopyAll');
-
-    this.attachDelegatedListeners();
-    this.render();
+    this.pads = options.initialPads?.length ? [...options.initialPads] : [''];
+    this.openPad = options.initialOpen ?? 0;
+    this.text.value = this.pads[this.openPad] ?? '';
+    this.listen();
+    this.showWrap();
+    this.draw();
   }
 
-  attachDelegatedListeners(): void {
-    if (this.wrapBtn) {
-      this.wrapBtn.addEventListener('click', () => {
-        this.setWrap(!this.wrap);
-      });
-    }
-
-    if (this.copyAllBtn) {
-      this.copyAllBtn.addEventListener('click', () => {
-        const text = formatCallPadCopyAll(this.lines);
-        if (text) {
-          this.onCopy(text);
-        }
-        if (this.copyAllBtn) {
-          this.copyAllBtn.classList.add('done', 'copied-success');
-          this.copyAllBtn.innerHTML = `${renderIcon('Check', { size: 11, strokeWidth: 2.5 })}<span>Copied</span>`;
-          setTimeout(() => {
-            if (this.copyAllBtn) {
-              this.copyAllBtn.classList.remove('done', 'copied-success');
-              this.copyAllBtn.innerHTML = `${renderIcon('Copy', { size: 11 })}<span>Copy All</span>`;
-            }
-          }, 1100);
-        }
-      });
-    }
-
-    if (this.clearBtn) {
-      this.clearBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (!this.clearBtn) return;
-        if (this.clearBtn.classList.contains('armed')) {
-          this.disarmClear();
-          this.clearAll();
-        } else {
-          this.armClear();
-        }
-      });
-    }
-
-    this.onDocClick = (e: MouseEvent) => {
-      if (this.clearBtn && this.clearBtn.classList.contains('armed')) {
-        if (e.target instanceof Node && !this.clearBtn.contains(e.target)) {
-          this.disarmClear();
-        }
-      }
-    };
+  private listen(): void {
+    const { text, linesBox } = this;
+    text.addEventListener('input', () => this.changed());
+    // Leaving the box: do not wait, the page may be closing.
+    text.addEventListener('change', () => this.saveNow());
+    text.addEventListener('keydown', e => { if (e.repeat && this.crossesLine(e.key)) e.preventDefault(); });
+    for (const type of ['focus', 'blur']) text.addEventListener(type, () => this.showPlace());
+    document.addEventListener('selectionchange', this.showPlace);
     document.addEventListener('click', this.onDocClick);
 
-    if (!this.linesBox) return;
-
-    // 1. Delegated typing (input)
-    this.linesBox.addEventListener('input', (e) => {
-      if (!(e.target instanceof HTMLTextAreaElement)) return;
-      const target = e.target;
-      const i = this.rowIndexOf(target);
-      if (i < 0) return;
-
-      const cleanedVal = target.value.replace(/\n/g, ' ');
-      if (cleanedVal !== target.value) {
-        target.value = cleanedVal;
-      }
-      this.lines[i] = cleanedVal;
-
-      const row = target.closest('.callpad-row');
-      row?.classList.toggle('has', Boolean(cleanedVal.trim()));
-
-      this.fit(target);
-      this.updateCount();
-      this.debounceSave();
-    });
-
-    // 2. Delegated paste (multi-line split/merge)
-    this.linesBox.addEventListener('paste', (e: ClipboardEvent) => {
-      if (!(e.target instanceof HTMLTextAreaElement)) return;
-      const target = e.target;
-      const clip = e.clipboardData;
-      const text = clip ? clip.getData('text') : '';
-      if (!/[\r\n]/.test(text)) return;
-
+    linesBox.addEventListener('mousemove', e => this.point(e.clientY));
+    linesBox.addEventListener('mouseleave', () => this.point(-1));
+    linesBox.addEventListener('mousedown', e => {
+      if (e.target === text || !(e.target instanceof Element)) return;
+      // The numbers and buttons must not take the caret away.
       e.preventDefault();
-      const i = this.rowIndexOf(target);
-      if (i < 0) return;
-
-      const parts = splitMergePaste(
-        target.value,
-        target.selectionStart ?? target.value.length,
-        target.selectionEnd ?? target.value.length,
-        text
-      );
-
-      this.lines.splice(i, 1, ...parts);
-      const caretLine = i + parts.length - 1;
-      this.render(caretLine, true);
-      this.debounceSave();
+      if (e.target.closest('button')) return;
+      const row = e.target.closest('.callpad-row');
+      if (row) this.focusLine(this.rows().indexOf(row));
+      else this.focusEnd();
+    });
+    linesBox.addEventListener('click', e => {
+      const button = e.target instanceof Element ? e.target.closest('.callpad-cp-btn') : null;
+      const row = button?.closest('.callpad-row');
+      if (button && row) void this.copyLine(button, this.rows().indexOf(row));
     });
 
-    // 3. Delegated keyboard navigation & editing
-    this.linesBox.addEventListener('keydown', (e: KeyboardEvent) => {
-      if (!(e.target instanceof HTMLTextAreaElement)) return;
-      const target = e.target;
-      const i = this.rowIndexOf(target);
-      if (i < 0) return;
-
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        if (e.repeat) return; // Held Enter: do not repeat or spawn infinite rows
-        this.lines.splice(i + 1, 0, '');
-        this.render(i + 1, true);
-        this.debounceSave();
-      } else if (e.key === 'Backspace' || e.key === 'Delete') {
-        if (!target.value && this.lines.length > 1) {
-          e.preventDefault();
-          if (e.repeat) return; // Held key: never delete the line, only fresh press does
-
-          this.lines.splice(i, 1);
-          if (e.key === 'Backspace') {
-            this.render(Math.max(0, i - 1), true);
-          } else {
-            const hasNext = i < this.lines.length;
-            const targetIdx = hasNext ? i : this.lines.length - 1;
-            this.render(targetIdx, !hasNext);
-          }
-          this.debounceSave();
-        }
-      } else if (e.key === 'ArrowUp') {
-        if (!this.wrap || target.selectionStart === 0) {
-          e.preventDefault();
-          this.focusRow(i - 1, true);
-        }
-      } else if (e.key === 'ArrowDown') {
-        if (!this.wrap || target.selectionStart === target.value.length) {
-          e.preventDefault();
-          this.focusRow(i + 1, true);
-        }
-      }
+    this.tabs.addEventListener('click', e => {
+      const tab = e.target instanceof Element ? e.target.closest('button') : null;
+      if (!tab) return;
+      if (tab.dataset.pad === undefined) this.addPad();
+      else this.show(Number(tab.dataset.pad));
+      this.focusEnd();
     });
-
-    // 4. Delegated per-row copy
-    this.linesBox.addEventListener('click', (e) => {
-      if (!(e.target instanceof HTMLElement)) return;
-      const btn = e.target.closest<HTMLElement>('.callpad-cp-btn');
-      if (!btn) return;
-      const i = this.rowIndexOf(btn);
-      if (i < 0) return;
-
-      const lineText = this.lines[i];
-      if (lineText) {
-        this.onCopy(lineText);
-      }
-      btn.classList.add('done', 'copied-success');
-      btn.innerHTML = renderIcon('Check', { size: 11, strokeWidth: 2.5 });
-      setTimeout(() => {
-        btn.classList.remove('done', 'copied-success');
-        btn.innerHTML = renderIcon('Copy', { size: 11 });
-      }, 1100);
+    this.wrapBtn.addEventListener('click', () => {
+      this.wrap = !this.wrap;
+      this.showWrap();
+      this.onSaveWrap(this.wrap);
     });
-
-    // 5. Delegated click-anywhere-to-type
-    this.linesBox.addEventListener('mousedown', (e) => {
-      if (!(e.target instanceof HTMLElement)) return;
-      const target = e.target;
-      if (target.tagName === 'TEXTAREA' || target.closest('.callpad-cp-btn')) {
-        return;
-      }
-
-      e.preventDefault();
-      const row = target.closest('.callpad-row');
-      if (row) {
-        const i = this.rowIndexOf(row);
-        if (i >= 0) this.focusRow(i, true);
-        return;
-      }
-
-      // Clicked on blank area below all rows
-      const last = this.lines.length - 1;
-      if (this.lines[last].trim()) {
-        this.lines.push('');
-        this.render(last + 1, true);
-        this.debounceSave();
-      } else {
-        this.focusRow(last, true);
-      }
+    this.copyBtn.addEventListener('mousedown', e => e.preventDefault());
+    this.copyBtn.addEventListener('click', () => { void this.copyAll(); });
+    this.clearBtn.addEventListener('click', () => {
+      if (!this.text.value.trim()) return this.removePad();
+      if (!this.clearBtn.classList.contains('armed')) return this.arm(true);
+      this.arm(false);
+      this.erase();
     });
   }
 
-  armClear(): void {
-    if (!this.clearBtn) return;
-    this.clearBtn.classList.add('armed');
-    this.clearBtn.title = 'Click again to confirm clear';
-    if (this.clearArmTimer) clearTimeout(this.clearArmTimer);
-    this.clearArmTimer = setTimeout(() => {
-      this.disarmClear();
-    }, 2500);
+  private readonly onDocClick = (e: MouseEvent): void => {
+    if (e.target instanceof Node && !this.clearBtn.contains(e.target)) this.arm(false);
+  };
+
+  /** A held key stops at the end of its line, so that it cannot run through the whole pad. */
+  private crossesLine(key: string): boolean {
+    const { value, selectionStart: at, selectionEnd } = this.text;
+    if (key === 'Enter') return true;
+    if (at !== selectionEnd) return false;
+    return (key === 'Backspace' && value[at - 1] === '\n') || (key === 'Delete' && value[at] === '\n');
   }
 
-  disarmClear(): void {
-    if (this.clearArmTimer) {
-      clearTimeout(this.clearArmTimer);
-      this.clearArmTimer = null;
-    }
-    if (this.clearBtn) {
-      this.clearBtn.classList.remove('armed');
-      this.clearBtn.title = 'Clear all lines';
+  private getLines(): string[] { return this.text.value.split('\n'); }
+
+  getPads(): string[] { return this.pads.map((pad, i) => (i === this.openPad ? this.text.value : pad)); }
+
+  setPads(pads: string[], open = 0): void {
+    this.pads = pads.length ? [...pads] : [''];
+    this.openPad = Math.min(open, this.pads.length - 1);
+    this.text.value = this.pads[this.openPad] ?? '';
+    this.changed();
+  }
+
+  private show(i: number): void {
+    this.arm(false);
+    if (i !== this.openPad) this.setPads(this.getPads(), i);
+  }
+
+  /** Goes to an empty pad, and only makes one when there is none. */
+  private addPad(): void {
+    const pads = this.getPads();
+    const empty = pads.findIndex(pad => !pad.trim());
+    if (empty >= 0) this.show(empty);
+    else if (pads.length < MAX_PADS) this.setPads([...pads, ''], pads.length);
+  }
+
+  private removePad(): void {
+    if (this.pads.length < 2) return;
+    this.setPads(this.getPads().filter((_, i) => i !== this.openPad), Math.max(0, this.openPad - 1));
+    this.focusEnd();
+  }
+
+  private drawTabs(): void {
+    const pads = this.getPads();
+    const focused = this.tabs.contains(document.activeElement);
+    this.tabs.replaceChildren(...pads.map((pad, i) => {
+      const tab = document.createElement('button');
+      tab.type = 'button';
+      tab.dataset.pad = String(i);
+      tab.textContent = String(i + 1);
+      tab.title = pad.split('\n').find(line => line.trim())?.slice(0, 60) ?? 'Empty';
+      tab.setAttribute('aria-label', `Callpad ${i + 1}`);
+      tab.setAttribute('aria-pressed', String(i === this.openPad));
+      tab.classList.toggle('has', pad.trim() !== '');
+      return tab;
+    }));
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'callpad-new';
+    more.title = 'New Callpad';
+    more.setAttribute('aria-label', 'New Callpad');
+    more.innerHTML = renderIcon('Plus', { size: 12 });
+    more.disabled = pads.length >= MAX_PADS && pads.every(pad => pad.trim());
+    this.tabs.append(more);
+    const open = this.tabs.children[this.openPad];
+    if (focused && open instanceof HTMLElement) open.focus();
+  }
+
+  /** Clears in a way that Ctrl+Z can bring back. */
+  private erase(): void {
+    this.text.focus();
+    this.text.select();
+    if (this.text.value && !document.execCommand?.('delete')) {
+      this.text.value = '';
+      this.changed();
     }
   }
 
-  render(focusIdx?: number, focusEnd: boolean = true): void {
-    if (!this.linesBox) return;
+  private rows(): Element[] { return [...this.rowsBox.children]; }
 
-    if (this.lines.length === 0) {
-      this.lines = [''];
-    }
+  /** The box only gets its new height after the browser has scrolled to the caret, so that is done once more. */
+  private showCaret(): void {
+    const row = this.rowsBox.querySelector('.on');
+    if (!row) return;
+    const at = row.getBoundingClientRect();
+    const box = this.linesBox.getBoundingClientRect();
+    if (at.height > box.height) return;
+    if (at.bottom > box.bottom) this.linesBox.scrollTop += at.bottom - box.bottom + 3;
+    else if (at.top < box.top) this.linesBox.scrollTop -= box.top - at.top + 3;
+  }
 
-    const fragment = document.createDocumentFragment();
+  private changed(): void {
+    this.draw();
+    this.showCaret();
+    clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(() => this.saveNow(), SAVE_AFTER_MS);
+  }
 
-    this.lines.forEach((val, idx) => {
+  private saveNow(): void {
+    if (this.saveTimer === undefined) return;
+    clearTimeout(this.saveTimer);
+    this.saveTimer = undefined;
+    this.onSave(this.getPads(), this.openPad);
+  }
+
+  private draw(): void {
+    const lines = this.getLines();
+    while (this.rowsBox.children.length > lines.length) this.rowsBox.lastElementChild?.remove();
+    while (this.rowsBox.children.length < lines.length) {
       const row = document.createElement('div');
-      row.className = 'callpad-row' + (val.trim() ? ' has' : '');
-
-      const ta = document.createElement('textarea');
-      ta.rows = 1;
-      ta.value = val;
-      ta.spellcheck = false;
-      ta.setAttribute('aria-label', `Line ${idx + 1}`);
-
-      const cpBtn = document.createElement('button');
-      cpBtn.type = 'button';
-      cpBtn.className = 'callpad-cp-btn';
-      cpBtn.innerHTML = renderIcon('Copy', { size: 11 });
-      cpBtn.title = 'Copy line';
-      cpBtn.setAttribute('aria-label', 'Copy line');
-
-      row.appendChild(ta);
-      row.appendChild(cpBtn);
-      fragment.appendChild(row);
+      row.className = 'callpad-row';
+      const n = this.rowsBox.children.length + 1;
+      row.innerHTML = `<span class="callpad-text" aria-hidden="true"></span><button type="button" class="callpad-cp-btn" tabindex="-1" title="Copy line" aria-label="Copy line ${n}">${COPY_ICON}</button>`;
+      this.rowsBox.append(row);
+    }
+    this.rows().forEach((row, i) => {
+      const line = lines[i] ?? '';
+      const copy = row.firstElementChild;
+      if (copy && copy.textContent !== line) copy.textContent = line;
+      row.classList.toggle('has', line.trim() !== '');
     });
+    this.drawTabs();
+    this.arm(false);
+    this.showPlace();
+  }
 
-    this.linesBox.replaceChildren(fragment);
+  private showWrap(): void {
+    this.wrapBtn.setAttribute('aria-pressed', String(this.wrap));
     this.linesBox.classList.toggle('wrap', this.wrap);
+  }
 
-    const textareas = this.linesBox.querySelectorAll<HTMLTextAreaElement>('textarea');
-    textareas.forEach(t => this.fit(t));
+  /** Marks the line with the caret, and says whether the button copies everything or what is highlighted. */
+  private readonly showPlace = (): void => {
+    const on = document.activeElement === this.text;
+    const line = this.text.value.slice(0, this.text.selectionEnd).split('\n').length - 1;
+    this.rows().forEach((row, i) => row.classList.toggle('on', on && i === line));
+    if (this.copiedTimer === undefined) this.labelCopy();
+  };
 
-    this.updateCount();
+  private selected(): string {
+    return this.text.value.slice(this.text.selectionStart, this.text.selectionEnd);
+  }
 
-    if (focusIdx != null) {
-      this.focusRow(focusIdx, focusEnd);
+  private labelCopy(): void {
+    this.copyBtn.innerHTML = `${COPY_ICON}<span>Copy</span>`;
+    this.copyBtn.title = this.selected().trim() ? 'Copy what is highlighted' : 'Copy all lines';
+    this.copyBtn.disabled = !this.text.value.trim();
+  }
+
+  private point(y: number): void {
+    for (const row of this.rows()) {
+      const { top, bottom } = row.getBoundingClientRect();
+      row.classList.toggle('over', y >= top && y < bottom);
     }
   }
 
-  fit(t: HTMLTextAreaElement): void {
-    t.style.height = '24px';
-    if (this.wrap) {
-      t.style.height = `${t.scrollHeight}px`;
-    }
+  private async copyAll(): Promise<void> {
+    const text = this.selected().trim() ? this.selected() : formatCallPadCopyAll(this.getLines());
+    if (!text) return;
+    const ok = await this.onCopy(text);
+    this.copyBtn.innerHTML = ok ? `${DONE_ICON}<span>Copied</span>` : '<span>Failed</span>';
+    this.copyBtn.classList.toggle('done', ok);
+    clearTimeout(this.copiedTimer);
+    this.copiedTimer = setTimeout(() => {
+      this.copiedTimer = undefined;
+      this.copyBtn.classList.remove('done');
+      this.labelCopy();
+    }, COPIED_MS);
   }
 
-  fitAll(): void {
-    if (!this.linesBox) return;
-    const textareas = this.linesBox.querySelectorAll<HTMLTextAreaElement>('textarea');
-    textareas.forEach(t => this.fit(t));
+  private async copyLine(button: Element, i: number): Promise<void> {
+    const line = this.getLines()[i];
+    if (!line || !await this.onCopy(line)) return;
+    button.classList.add('done');
+    button.innerHTML = DONE_ICON;
+    setTimeout(() => {
+      button.classList.remove('done');
+      button.innerHTML = COPY_ICON;
+    }, COPIED_MS);
   }
 
-  setWrap(wrap: boolean): void {
-    this.wrap = wrap;
-    if (this.wrapBtn) {
-      this.wrapBtn.setAttribute('aria-pressed', String(wrap));
-    }
-    if (this.linesBox) {
-      this.linesBox.classList.toggle('wrap', wrap);
-    }
-    this.fitAll();
-    this.onSaveWrap(wrap);
+  private arm(on: boolean): void {
+    clearTimeout(this.clearTimer);
+    this.clearBtn.classList.toggle('armed', on);
+    const isEmpty = !this.text.value.trim();
+    const label = on ? 'Click again to clear' : isEmpty ? 'Remove this Callpad' : 'Clear this Callpad';
+    this.clearBtn.title = label;
+    this.clearBtn.setAttribute('aria-label', label);
+    this.clearBtn.toggleAttribute('disabled', isEmpty && this.pads.length < 2);
+    if (on) this.clearTimer = setTimeout(() => this.arm(false), CLEAR_ARM_MS);
   }
 
-  getLines(): string[] {
-    return [...this.lines];
-  }
-
-  rows(): HTMLElement[] {
-    if (!this.linesBox) return [];
-    return Array.from(this.linesBox.children).filter((el): el is HTMLElement => el instanceof HTMLElement);
-  }
-
-  ta(i: number): HTMLTextAreaElement | null {
-    const r = this.rows()[i];
-    if (!r) return null;
-    return r.querySelector('textarea');
-  }
-
-  focusRow(i: number, end: boolean = true): void {
-    const t = this.ta(i);
-    if (!t) return;
-    t.focus();
-    const p = end ? t.value.length : 0;
-    t.setSelectionRange(p, p);
+  private focusLine(i: number): void {
+    const end = this.getLines().slice(0, i + 1).join('\n').length;
+    this.text.focus();
+    this.text.setSelectionRange(end, end);
   }
 
   focusEnd(): void {
-    this.focusRow(this.lines.length - 1, true);
-  }
-
-  rowIndexOf(el: Element): number {
-    const row = el.closest('.callpad-row');
-    if (!(row instanceof HTMLElement)) return -1;
-    return this.rows().indexOf(row);
-  }
-
-  updateCount(): void {
-    if (!this.countEl) return;
-    this.countEl.textContent = String(getCharCount(this.lines));
-  }
-
-  debounceSave(): void {
-    if (this.saveTimeout !== null) clearTimeout(this.saveTimeout);
-    this.saveTimeout = setTimeout(() => {
-      this.onSave(this.getLines());
-      this.flashSaveBadge();
-    }, 200);
-  }
-
-  flashSaveBadge(): void {
-    if (!this.saveBadge) return;
-    if (this.saveBadgeTimer !== null) clearTimeout(this.saveBadgeTimer);
-    this.saveBadge.classList.add('on');
-    this.saveBadgeTimer = setTimeout(() => {
-      this.saveBadge?.classList.remove('on');
-      this.saveBadgeTimer = null;
-    }, 900);
-  }
-
-  clearAll(): void {
-    this.lines = [''];
-    this.render(0, true);
-    this.debounceSave();
+    this.focusLine(this.getLines().length - 1);
+    this.linesBox.scrollTop = this.linesBox.scrollHeight;
   }
 
   destroy(): void {
-    if (this.onDocClick) {
-      document.removeEventListener('click', this.onDocClick);
-      this.onDocClick = null;
-    }
-    if (this.clearArmTimer) {
-      clearTimeout(this.clearArmTimer);
-      this.clearArmTimer = null;
-    }
-    if (this.saveTimeout) {
-      clearTimeout(this.saveTimeout);
-      this.saveTimeout = null;
-    }
-    if (this.saveBadgeTimer) {
-      clearTimeout(this.saveBadgeTimer);
-      this.saveBadgeTimer = null;
-    }
+    document.removeEventListener('selectionchange', this.showPlace);
+    document.removeEventListener('click', this.onDocClick);
+    for (const timer of [this.saveTimer, this.clearTimer, this.copiedTimer]) clearTimeout(timer);
   }
 }

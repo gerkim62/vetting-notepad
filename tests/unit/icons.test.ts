@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { renderIcon, initIcons } from '../../src/lib/icons.js';
 
@@ -12,12 +13,12 @@ describe('Unified Lucide Icon Provider', () => {
     expect(svg).toContain('</svg>');
   });
 
-  it('renders Coffee and Utensils icons instead of emojis', () => {
-    const coffeeSvg = renderIcon('Coffee', { size: 16 });
-    expect(coffeeSvg).toContain('lucide-coffee');
+  it('renders Phone and Flag icons instead of emojis', () => {
+    const phoneSvg = renderIcon('Phone', { size: 16 });
+    expect(phoneSvg).toContain('lucide-phone');
 
-    const utensilsSvg = renderIcon('Utensils', { size: 16 });
-    expect(utensilsSvg).toContain('lucide-utensils');
+    const flagSvg = renderIcon('Flag', { size: 16 });
+    expect(flagSvg).toContain('lucide-flag');
   });
 
   it('renders Shield icons for pre-checks', () => {
@@ -35,6 +36,13 @@ describe('Unified Lucide Icon Provider', () => {
     // @ts-expect-error Testing invalid name fallback
     const result = renderIcon('NonExistentIcon');
     expect(result).toBe('');
+  });
+
+  it('draws every icon in the page', () => {
+    document.body.innerHTML = new DOMParser().parseFromString(readFileSync('src/panel.html', 'utf8'), 'text/html').body.innerHTML;
+    initIcons();
+    expect([...document.querySelectorAll('i[data-lucide]')].map(i => i.getAttribute('data-lucide'))).toEqual([]);
+    expect(document.querySelector('#menuItemNotes svg rect')).toBeTruthy();
   });
 
   describe('DOM Hydration via initIcons()', () => {

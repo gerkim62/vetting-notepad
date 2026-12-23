@@ -214,24 +214,9 @@ KES
     expect(res.recipientName).toBe('Co-operative Bank Money Transfer');
     expect(res.amount).toBe('3,000.00');
 
-    // Test alias resolution for paybill reversal
-    const paybillType = types.find(t => t.id === 'paybill_reversal');
-    expect(paybillType).toBeDefined();
-
-    const tidField = paybillType?.required.find(f => f.id === 'pbr_txnid');
-    expect(resolveMpesaPastedFieldValue(tidField, res)).toBe('UJ60396QNL');
-
-    const dtField = paybillType?.required.find(f => f.id === 'pbr_datetime');
-    expect(resolveMpesaPastedFieldValue(dtField, res)).toBe('06/10/2026 07:30:00');
-
-    const amountField = paybillType?.required.find(f => f.id === 'pbr_amount');
-    expect(resolveMpesaPastedFieldValue(amountField, res)).toBe('3,000.00');
-
-    const paybillNoField = paybillType?.required.find(f => f.id === 'pbr_paybillno');
-    expect(resolveMpesaPastedFieldValue(paybillNoField, res)).toBe('400200');
-
-    const orgField = paybillType?.required.find(f => f.id === 'pbr_orgname');
-    expect(resolveMpesaPastedFieldValue(orgField, res)).toBe('Co-operative Bank Money Transfer');
+    const read = (mpesaTxn: string) => resolveMpesaPastedFieldValue({ id: 'f', label: 'Field', mpesaTxn }, res);
+    expect(['receiptNumber', 'completionTime', 'amount', 'otherParty', 'orgName'].map(read))
+      .toEqual(['UJ60396QNL', '06/10/2026 07:30:00', '3,000.00', '400200', 'Co-operative Bank Money Transfer']);
   });
 
   it('parses consolidated FDN 1 & 2 line with failed status', () => {

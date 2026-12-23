@@ -55,6 +55,17 @@ describe('Configuration Exporter & Importer', () => {
       expect(res.payload?.quickSmsTemplates).toBeUndefined();
     });
 
+    it('accepts an old file with a break schedule, and ignores the schedule', () => {
+      const res = validateImportPayload({ ...buildExportPayload(samplePayload), breakSchedule: { break1: '10:00' } });
+      expect(res.valid).toBe(true);
+      expect(res.payload).not.toHaveProperty('breakSchedule');
+    });
+
+    it('keeps the config version, and leaves it empty for older files', () => {
+      expect(validateImportPayload(buildExportPayload({ ...samplePayload, configVersion: 7 })).payload?.configVersion).toBe(7);
+      expect(validateImportPayload(buildExportPayload(samplePayload)).payload?.configVersion).toBeUndefined();
+    });
+
     it('rejects invalid or corrupted JSON data', () => {
       const res1 = validateImportPayload(null);
       expect(res1.valid).toBe(false);
@@ -109,7 +120,6 @@ describe('Configuration Exporter & Importer', () => {
       settings: { theme: 'dark', autoClear: 0 },
       activeTypeId: 'sim_swap',
       storageDump: { 'vpad.types': [], 'vpad.settings': {} },
-      breakSchedule: { breaks: [{ name: 'Tea', start: '10:00', end: '10:15' }] },
       currentValues: {
         _comment: 'Customer called regarding PIN reset',
         id_num: '12345678',

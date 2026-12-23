@@ -1,11 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   formatCallPadCopyAll,
-  getCharCount,
-  splitMergePaste,
   migrateCallpadStorage,
   serializeCallPad,
-  SmartCallPad
+  SmartCallPad,
+  readPads
 } from '../../src/lib/callpad.js';
 
 describe('Smart CallPad Component & Helpers', () => {
@@ -19,33 +18,6 @@ describe('Smart CallPad Component & Helpers', () => {
     it('returns empty string if lines is not array or all lines are empty', () => {
       expect(formatCallPadCopyAll(null)).toBe('');
       expect(formatCallPadCopyAll(['', '  ', '   '])).toBe('');
-    });
-
-    it('calculates total character count correctly', () => {
-      expect(getCharCount(['abc', '1234', ''])).toBe(7);
-      expect(getCharCount([])).toBe(0);
-      expect(getCharCount(undefined)).toBe(0);
-    });
-
-    describe('splitMergePaste', () => {
-      it('splits multi-line text and merges with text before and after caret', () => {
-        const current = 'Hello world!';
-        // Caret at position 5 (between 'Hello' and ' world!')
-        const res = splitMergePaste(current, 5, 5, ' beautiful\ncruel');
-        expect(res).toEqual(['Hello beautiful', 'cruel world!']);
-      });
-
-      it('splits and replaces selected text in the middle of a line', () => {
-        const current = 'The quick brown fox';
-        // Select 'quick brown' (index 4 to 15)
-        const res = splitMergePaste(current, 4, 15, 'slow\nsleepy');
-        expect(res).toEqual(['The slow', 'sleepy fox']);
-      });
-
-      it('handles carriage return newlines (CRLF)', () => {
-        const res = splitMergePaste('Start End', 5, 5, 'A\r\nB\r\nC');
-        expect(res).toEqual(['StartA', 'B', 'C End']);
-      });
     });
 
     describe('migrateCallpadStorage', () => {
@@ -103,368 +75,197 @@ describe('Smart CallPad Component & Helpers', () => {
     });
   });
 
-  describe('SmartCallPad DOM Component', () => {
-    let container: HTMLElement;
-    let onSave: ReturnType<typeof vi.fn>;
-    let onSaveWrap: ReturnType<typeof vi.fn>;
-    let onCopy: ReturnType<typeof vi.fn>;
+  describe('SmartCallPad', () => {
+    let container: HTMLElement, pad: SmartCallPad, saved: unknown[], copied: string[], ok: boolean;
+    const make = (initialLines: string[], more = {}) => {
+      pad = new SmartCallPad({
+        container, initialPads: [initialLines.join('\n')], onSave: (...s) => { saved.push(s); }, onCopy: async t => { if (ok) copied.push(t); return ok; }, ...more
+      });
+    };
+    const box = () => container.querySelector('textarea')!;
+    const el = (id: string) => container.querySelector<HTMLButtonElement>(`#${id}`)!;
+    const type = (text: string) => { box().value = text; box().dispatchEvent(new Event('input', { bubbles: true })); };
+    const flush = () => vi.advanceTimersByTimeAsync(0);
+    const select = (from: number, to: number) => {
+      box().focus();
+      box().setSelectionRange(from, to);
+      document.dispatchEvent(new Event('selectionchange'));
+    };
+    const allows = (key: string, repeat: boolean) => box().dispatchEvent(new KeyboardEvent('keydown', { key, repeat, bubbles: true, cancelable: true }));
 
     beforeEach(() => {
       vi.useFakeTimers();
       container = document.createElement('div');
       document.body.appendChild(container);
-      onSave = vi.fn();
-      onSaveWrap = vi.fn();
-      onCopy = vi.fn().mockResolvedValue(true);
+      saved = []; copied = []; ok = true;
+    });
+    afterEach(() => { pad.destroy(); vi.useRealTimers(); container.remove(); });
+
+    it('holds all lines in one text box, so that a highlight can cover several', async () => {
+      make(['0722000000', 'ID: 12345678', 'Third']);
+      expect(container.querySelectorAll('textarea')).toHaveLength(1);
+      expect(box().value).toBe('0722000000\nID: 12345678\nThird');
+      expect(el('callpadBtnCopyAll').title).toBe('Copy all lines');
+      select(5, 14);
+      expect(el('callpadBtnCopyAll').title).toBe('Copy what is highlighted');
+      el('callpadBtnCopyAll').click();
+      await flush();
+      expect(copied).toEqual(['00000\nID:']);
     });
 
-    afterEach(() => {
-      vi.useRealTimers();
-      if (container.parentNode) container.parentNode.removeChild(container);
+    it('keeps one numbered row per line, with a copy button where there is text', () => {
+      make(['a']);
+      type('a\n\nc');
+      expect([...container.querySelectorAll('.callpad-row')].map(r => r.classList.contains('has'))).toEqual([true, false, true]);
+      type('a');
+      expect(container.querySelectorAll('.callpad-row')).toHaveLength(1);
+      make([]);
+      expect(pad.getPads()).toEqual(['']);
+      expect(container.querySelectorAll('.callpad-row')).toHaveLength(1);
     });
 
-    it('renders initial lines or at least one empty line with proper structure and accessibility', () => {
-      const pad = new SmartCallPad({
-        container,
-        initialLines: ['0722000000', 'ID: 12345678'],
-        onSave
-      });
-
-      const textareas = container.querySelectorAll<HTMLTextAreaElement>('.callpad-row textarea');
-      expect(textareas.length).toBe(2);
-      expect(textareas[0].value).toBe('0722000000');
-      expect(textareas[0].getAttribute('aria-label')).toBe('Line 1');
-      expect(textareas[1].value).toBe('ID: 12345678');
-      expect(textareas[1].getAttribute('aria-label')).toBe('Line 2');
-
-      const charCountEl = container.querySelector('#callpadCharCount');
-      expect(charCountEl?.textContent).toBe(String('0722000000'.length + 'ID: 12345678'.length));
+    it('marks the line with the caret', () => {
+      make(['one', 'two']);
+      select(5, 5);
+      expect([...container.querySelectorAll('.callpad-row')].map(r => r.classList.contains('on'))).toEqual([false, true]);
     });
 
-    it('inserts a new line when fresh Enter is pressed and focuses it', () => {
-      const pad = new SmartCallPad({
-        container,
-        initialLines: ['First line'],
-        onSave
-      });
-
-      const firstTa = container.querySelector<HTMLTextAreaElement>('.callpad-row textarea')!;
-      const enterEvent = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, repeat: false });
-      firstTa.dispatchEvent(enterEvent);
-
-      const textareas = container.querySelectorAll<HTMLTextAreaElement>('.callpad-row textarea');
-      expect(textareas.length).toBe(2);
-      expect(textareas[0].value).toBe('First line');
-      expect(textareas[1].value).toBe('');
-      expect(document.activeElement).toBe(textareas[1]);
+    it('scrolls to the caret when the text grew past the box', () => {
+      make(['one']);
+      box().focus();
+      const y = (top: number, bottom: number) => () => ({ top, bottom, height: bottom - top }) as DOMRect;
+      el('callpadLines').getBoundingClientRect = y(100, 300);
+      const row = container.querySelector('.callpad-row')!;
+      row.getBoundingClientRect = y(320, 340);
+      type('one more');
+      expect(el('callpadLines').scrollTop).toBe(43);
+      row.getBoundingClientRect = y(150, 170);
+      type('one');
+      expect(el('callpadLines').scrollTop).toBe(43);
     });
 
-    it('does NOT insert a line when Enter event.repeat is true (held key safety)', () => {
-      const pad = new SmartCallPad({
-        container,
-        initialLines: ['First line'],
-        onSave
-      });
-
-      const firstTa = container.querySelector<HTMLTextAreaElement>('.callpad-row textarea')!;
-      const repeatEnter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, repeat: true });
-      firstTa.dispatchEvent(repeatEnter);
-
-      const textareas = container.querySelectorAll<HTMLTextAreaElement>('.callpad-row textarea');
-      expect(textareas.length).toBe(1);
+    it('copies one line, or all lines that are not empty, and says so', async () => {
+      make(['one', '', 'two']);
+      const line = container.querySelectorAll<HTMLElement>('.callpad-cp-btn')[2]!;
+      line.click();
+      el('callpadBtnCopyAll').click();
+      await flush();
+      expect(copied).toEqual(['two', 'one\ntwo']);
+      expect(line.classList.contains('done')).toBe(true);
+      expect(el('callpadBtnCopyAll').textContent).toBe('Copied');
+      vi.advanceTimersByTime(1100);
+      expect(line.classList.contains('done')).toBe(false);
+      expect(el('callpadBtnCopyAll').textContent).toBe('Copy');
     });
 
-    it('removes empty line on Backspace on a fresh press when multiple lines exist', () => {
-      const pad = new SmartCallPad({
-        container,
-        initialLines: ['Line 1', ''],
-        onSave
-      });
-
-      let textareas = container.querySelectorAll<HTMLTextAreaElement>('.callpad-row textarea');
-      expect(textareas.length).toBe(2);
-
-      const secondTa = textareas[1];
-      const backspaceEvent = new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true, repeat: false });
-      secondTa.dispatchEvent(backspaceEvent);
-
-      textareas = container.querySelectorAll<HTMLTextAreaElement>('.callpad-row textarea');
-      expect(textareas.length).toBe(1);
-      expect(textareas[0].value).toBe('Line 1');
-      expect(document.activeElement).toBe(textareas[0]);
+    it('never says Copied when nothing was copied', async () => {
+      make(['']);
+      expect(el('callpadBtnCopyAll').disabled).toBe(true);
+      type('one');
+      expect(el('callpadBtnCopyAll').disabled).toBe(false);
+      ok = false;
+      container.querySelector<HTMLElement>('.callpad-cp-btn')!.click();
+      el('callpadBtnCopyAll').click();
+      await flush();
+      expect(el('callpadBtnCopyAll').textContent).toBe('Failed');
+      expect(container.querySelector('.done')).toBeNull();
     });
 
-    it('does NOT delete empty line on Backspace when event.repeat is true (held key safety)', () => {
-      const pad = new SmartCallPad({
-        container,
-        initialLines: ['Line 1', ''],
-        onSave
-      });
-
-      let textareas = container.querySelectorAll<HTMLTextAreaElement>('.callpad-row textarea');
-      expect(textareas.length).toBe(2);
-
-      const secondTa = textareas[1];
-      const repeatBackspace = new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true, repeat: true });
-      secondTa.dispatchEvent(repeatBackspace);
-
-      textareas = container.querySelectorAll<HTMLTextAreaElement>('.callpad-row textarea');
-      expect(textareas.length).toBe(2);
+    it('stops a held key at the end of its line', () => {
+      make(['one', 'two']);
+      select(4, 4);
+      expect([allows('Backspace', true), allows('Backspace', false), allows('Enter', true), allows('Enter', false)]).toEqual([false, true, false, true]);
+      select(3, 3);
+      expect([allows('Delete', true), allows('Backspace', true)]).toEqual([false, true]);
+      select(0, 7);
+      expect(allows('Backspace', true)).toBe(true);
     });
 
-    it('removes empty line on Delete on a fresh press, focusing next line start', () => {
-      const pad = new SmartCallPad({
-        container,
-        initialLines: ['First', '', 'Third'],
-        onSave
-      });
-
-      let textareas = container.querySelectorAll<HTMLTextAreaElement>('.callpad-row textarea');
-      expect(textareas.length).toBe(3);
-
-      const middleTa = textareas[1];
-      const deleteEvent = new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true, repeat: false });
-      middleTa.dispatchEvent(deleteEvent);
-
-      textareas = container.querySelectorAll<HTMLTextAreaElement>('.callpad-row textarea');
-      expect(textareas.length).toBe(2);
-      expect(textareas[0].value).toBe('First');
-      expect(textareas[1].value).toBe('Third');
-      expect(document.activeElement).toBe(textareas[1]);
-      expect(textareas[1].selectionStart).toBe(0);
-    });
-
-    it('ensures there is always at least one line (never deletes the only line)', () => {
-      const pad = new SmartCallPad({
-        container,
-        initialLines: [''],
-        onSave
-      });
-
-      const ta = container.querySelector<HTMLTextAreaElement>('.callpad-row textarea')!;
-      const backspaceEvent = new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true, repeat: false });
-      ta.dispatchEvent(backspaceEvent);
-
-      const deleteEvent = new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true, repeat: false });
-      ta.dispatchEvent(deleteEvent);
-
-      const textareas = container.querySelectorAll<HTMLTextAreaElement>('.callpad-row textarea');
-      expect(textareas.length).toBe(1);
-      expect(pad.getLines()).toEqual(['']);
-    });
-
-    it('toggles wrap mode, updates aria-pressed, fits textarea, and calls onSaveWrap', () => {
-      const pad = new SmartCallPad({
-        container,
-        initialLines: ['A very long line of text that might wrap when wrap mode is active'],
-        initialWrap: false,
-        onSave,
-        onSaveWrap
-      });
-
-      const wrapBtn = container.querySelector<HTMLButtonElement>('#callpadWrapBtn')!;
-      const linesBox = container.querySelector<HTMLElement>('#callpadLines')!;
-      expect(wrapBtn.getAttribute('aria-pressed')).toBe('false');
-      expect(linesBox.classList.contains('wrap')).toBe(false);
-
-      wrapBtn.click();
-
-      expect(pad.wrap).toBe(true);
-      expect(wrapBtn.getAttribute('aria-pressed')).toBe('true');
-      expect(linesBox.classList.contains('wrap')).toBe(true);
-      expect(onSaveWrap).toHaveBeenCalledWith(true);
-    });
-
-    it('debounces save writes after 200ms and flashes save badge', () => {
-      const pad = new SmartCallPad({
-        container,
-        initialLines: ['Initial'],
-        onSave
-      });
-
-      const ta = container.querySelector<HTMLTextAreaElement>('.callpad-row textarea')!;
-      ta.value = 'Updated text';
-      ta.dispatchEvent(new Event('input', { bubbles: true }));
-
-      expect(onSave).not.toHaveBeenCalled();
-
-      // Fast-forward 199ms
+    it('saves shortly after typing, or at once when the box is left', () => {
+      make(['Initial']);
+      type('Updated');
       vi.advanceTimersByTime(199);
-      expect(onSave).not.toHaveBeenCalled();
-
-      // Fast-forward 1ms (total 200ms)
+      expect(saved).toEqual([]);
       vi.advanceTimersByTime(1);
-      expect(onSave).toHaveBeenCalledTimes(1);
-      expect(onSave).toHaveBeenCalledWith(['Updated text']);
-
-      const saveBadge = container.querySelector('#callpadSaveStatus');
-      expect(saveBadge?.classList.contains('on')).toBe(true);
-
-      // Fast-forward 900ms badge flash
-      vi.advanceTimersByTime(900);
-      expect(saveBadge?.classList.contains('on')).toBe(false);
+      expect(saved).toEqual([[['Updated'], 0]]);
+      type('Again');
+      box().dispatchEvent(new Event('change'));
+      vi.advanceTimersByTime(500);
+      expect(saved).toEqual([[['Updated'], 0], [['Again'], 0]]);
     });
 
-    it('mousedown below rows pushes a new line if last has text, but never creates more than one trailing empty line', () => {
-      const pad = new SmartCallPad({
-        container,
-        initialLines: ['Non-empty line'],
-        onSave
-      });
-
-      const linesBox = container.querySelector<HTMLElement>('#callpadLines')!;
-
-      // Click 1 on blank area below rows
-      const clickEvent1 = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
-      linesBox.dispatchEvent(clickEvent1);
-
-      let textareas = container.querySelectorAll<HTMLTextAreaElement>('.callpad-row textarea');
-      expect(textareas.length).toBe(2);
-      expect(textareas[1].value).toBe('');
-      expect(document.activeElement).toBe(textareas[1]);
-
-      // Click 2 on blank area below rows (last line is already empty)
-      const clickEvent2 = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
-      linesBox.dispatchEvent(clickEvent2);
-
-      // Still exactly 2 lines
-      textareas = container.querySelectorAll<HTMLTextAreaElement>('.callpad-row textarea');
-      expect(textareas.length).toBe(2);
-      expect(document.activeElement).toBe(textareas[1]);
-
-      // Click 3 again
-      const clickEvent3 = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
-      linesBox.dispatchEvent(clickEvent3);
-      textareas = container.querySelectorAll<HTMLTextAreaElement>('.callpad-row textarea');
-      expect(textareas.length).toBe(2);
+    it('wraps long lines unless that was switched off', () => {
+      const wraps: boolean[] = [];
+      make(['x'], { onSaveWrap: (w: boolean) => { wraps.push(w); } });
+      const wrapped = () => el('callpadLines').classList.contains('wrap');
+      expect(wrapped()).toBe(true);
+      el('callpadWrapBtn').click();
+      expect([wrapped(), el('callpadWrapBtn').getAttribute('aria-pressed'), wraps]).toEqual([false, 'false', [false]]);
+      make(['x'], { initialWrap: false });
+      expect(wrapped()).toBe(false);
     });
 
-    it('mousedown on a row focuses that row\'s textarea at the end', () => {
-      const pad = new SmartCallPad({
-        container,
-        initialLines: ['First line', 'Second line'],
-        onSave
-      });
-
-      const rows = container.querySelectorAll<HTMLElement>('.callpad-row');
-      const firstRow = rows[0];
-
-      // Dispatch mousedown directly on the row container (gutter area)
-      const rowMouseDown = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
-      firstRow.dispatchEvent(rowMouseDown);
-
-      const firstTa = firstRow.querySelector('textarea')!;
-      expect(document.activeElement).toBe(firstTa);
-      expect(firstTa.selectionStart).toBe('First line'.length);
-    });
-
-    it('handles multi-line paste on delegated container', () => {
-      const pad = new SmartCallPad({
-        container,
-        initialLines: ['Prefix Suffix'],
-        onSave
-      });
-
-      const ta = container.querySelector<HTMLTextAreaElement>('.callpad-row textarea')!;
-      ta.selectionStart = 7;
-      ta.selectionEnd = 7;
-
-      const clipboardData = {
-        getData: (format: string) => (format === 'text' ? 'A\nB' : '')
-      };
-      const pasteEvent = new Event('paste', { bubbles: true, cancelable: true }) as any;
-      pasteEvent.clipboardData = clipboardData;
-      ta.dispatchEvent(pasteEvent);
-
-      const lines = pad.getLines();
-      expect(lines).toEqual(['Prefix A', 'BSuffix']);
-    });
-
-    it('copies single line and morphs to check icon on row copy button click', () => {
-      const pad = new SmartCallPad({
-        container,
-        initialLines: ['Copy me please'],
-        onCopy
-      });
-
-      const cpBtn = container.querySelector<HTMLButtonElement>('.callpad-cp-btn')!;
-      expect(cpBtn.querySelector('svg.lucide-copy')).toBeTruthy();
-
-      cpBtn.click();
-
-      expect(onCopy).toHaveBeenCalledWith('Copy me please');
-      expect(cpBtn.classList.contains('done')).toBe(true);
-      expect(cpBtn.classList.contains('copied-success')).toBe(true);
-      expect(cpBtn.querySelector('svg.lucide-check')).toBeTruthy();
-
-      vi.advanceTimersByTime(1100);
-      expect(cpBtn.classList.contains('done')).toBe(false);
-      expect(cpBtn.querySelector('svg.lucide-copy')).toBeTruthy();
-    });
-
-    it('copies all non-empty lines on Copy All button click and morphs icon/text', () => {
-      const pad = new SmartCallPad({
-        container,
-        initialLines: ['Line 1', '', 'Line 2'],
-        onCopy
-      });
-
-      const copyAllBtn = container.querySelector<HTMLButtonElement>('#callpadBtnCopyAll')!;
-      expect(copyAllBtn.querySelector('svg.lucide-copy')).toBeTruthy();
-      expect(copyAllBtn.textContent?.trim()).toBe('Copy All');
-
-      copyAllBtn.click();
-
-      expect(onCopy).toHaveBeenCalledWith('Line 1\nLine 2');
-      expect(copyAllBtn.classList.contains('done')).toBe(true);
-      expect(copyAllBtn.classList.contains('copied-success')).toBe(true);
-      expect(copyAllBtn.querySelector('svg.lucide-check')).toBeTruthy();
-      expect(copyAllBtn.textContent?.trim()).toBe('Copied');
-
-      vi.advanceTimersByTime(1100);
-      expect(copyAllBtn.classList.contains('done')).toBe(false);
-      expect(copyAllBtn.querySelector('svg.lucide-copy')).toBeTruthy();
-      expect(copyAllBtn.textContent?.trim()).toBe('Copy All');
-    });
-
-    it('two-step clear: 1st click arms the trash icon, 2nd click executes clear', () => {
-      const pad = new SmartCallPad({
-        container,
-        initialLines: ['Line 1', 'Line 2'],
-        onSave
-      });
-
-      const clearBtn = container.querySelector<HTMLButtonElement>('#callpadBtnClear')!;
-      expect(clearBtn.classList.contains('armed')).toBe(false);
-
-      // Step 1: Click once to arm
-      clearBtn.click();
-      expect(clearBtn.classList.contains('armed')).toBe(true);
-      expect(pad.getLines()).toEqual(['Line 1', 'Line 2']); // Not cleared yet
-
-      // Step 2: Click while armed to confirm clear
-      clearBtn.click();
-      expect(clearBtn.classList.contains('armed')).toBe(false);
-      expect(pad.getLines()).toEqual(['']);
-      const textareas = container.querySelectorAll('.callpad-row textarea');
-      expect(textareas.length).toBe(1);
-    });
-
-    it('two-step clear: automatically disarms if 2.5s passes without 2nd click', () => {
-      const pad = new SmartCallPad({
-        container,
-        initialLines: ['Line 1', 'Line 2'],
-        onSave
-      });
-
-      const clearBtn = container.querySelector<HTMLButtonElement>('#callpadBtnClear')!;
-      clearBtn.click();
-      expect(clearBtn.classList.contains('armed')).toBe(true);
-
-      // Advance 2500ms
+    it('clears on a second click only, within 2.5 seconds', () => {
+      make(['one', 'two']);
+      const clear = el('callpadBtnClear');
+      clear.click();
       vi.advanceTimersByTime(2500);
-      expect(clearBtn.classList.contains('armed')).toBe(false);
-      expect(pad.getLines()).toEqual(['Line 1', 'Line 2']); // Not cleared
+      clear.click();
+      document.body.click();
+      clear.click();
+      expect(pad.getPads()).toEqual(['one\ntwo']);
+      clear.click();
+      expect(pad.getPads()).toEqual(['']);
+    });
+
+    const tabs = () => [...container.querySelectorAll<HTMLButtonElement>('[data-pad]')];
+    const open = () => tabs().findIndex(b => b.getAttribute('aria-pressed') === 'true');
+    const add = () => container.querySelector<HTMLButtonElement>('.callpad-new')!;
+
+    it('keeps several pads apart', () => {
+      make(['first']);
+      add().click();
+      expect([tabs().length, open(), box().value, document.activeElement === box()]).toEqual([2, 1, '', true]);
+      type('second\nmore');
+      tabs()[0]!.click();
+      expect([box().value, open(), tabs()[1]!.title]).toEqual(['first', 0, 'second']);
+      vi.advanceTimersByTime(200);
+      expect(saved.at(-1)).toEqual([['first', 'second\nmore'], 0]);
+    });
+
+    it('goes to a pad that is still empty instead of adding another, and stops at six', () => {
+      make(['first']);
+      add().click();
+      tabs()[0]!.click();
+      add().click();
+      expect([tabs().length, open()]).toEqual([2, 1]);
+      pad.setPads(Array.from({ length: 6 }, (_, i) => `pad ${i}`));
+      expect(add().disabled).toBe(true);
+    });
+
+    it('removes an empty pad with one click, but never the last one', () => {
+      make(['first']);
+      add().click();
+      expect(el('callpadBtnClear').title).toBe('Remove this Callpad');
+      el('callpadBtnClear').click();
+      expect([pad.getPads(), open()]).toEqual([['first'], 0]);
+      type('');
+      expect(el('callpadBtnClear').disabled).toBe(true);
+    });
+
+    it('disarms the bin when another pad is opened', () => {
+      make(['first']);
+      pad.setPads(['a', 'b']);
+      el('callpadBtnClear').click();
+      tabs()[1]!.click();
+      el('callpadBtnClear').click();
+      expect(pad.getPads()).toEqual(['a', 'b']);
+    });
+
+    it('reads saved pads, and the single pad from before', () => {
+      expect(readPads({ pads: ['a', 5, 'b'], open: 1 }, ['x'])).toEqual({ pads: ['a', 'b'], open: 1 });
+      expect(readPads({ pads: ['a'], open: 7 }, ['x'])).toEqual({ pads: ['a'], open: 0 });
+      for (const none of [null, 'x', {}, { pads: [] }]) expect(readPads(none, ['x', 'y'])).toEqual({ pads: ['x\ny'], open: 0 });
     });
   });
 });

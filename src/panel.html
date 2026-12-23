@@ -10,16 +10,6 @@
 
 <body>
   <div id="app">
-    <!-- Static Topbar Alert / Message Banner with Shake Effect -->
-    <div class="top-banner" id="topBanner" style="display:none;" role="alert">
-      <span class="top-banner-msg" id="topBannerMsg"></span>
-      <button type="button" class="top-banner-btn" id="topBannerBtn" style="display:none;"></button>
-      <button type="button" class="top-banner-close" id="topBannerClose" title="Dismiss" aria-label="Dismiss message">
-        <i data-lucide="x" style="width:12px;height:12px;"></i>
-      </button>
-      <div class="top-banner-progress" id="topBannerProgress"></div>
-    </div>
-
     <!-- Main Views Container -->
     <div class="views-root">
       <!-- Top Navigation Bar with Creatable Select -->
@@ -35,7 +25,7 @@
       <!-- Hamburger Menu Dropdown Popover -->
       <div class="menu-dropdown" id="menuDropdown" style="display:none;" role="menu">
         <button type="button" class="menu-item" id="menuItemNotes" role="menuitem">
-          <i data-lucide="file-text" style="width:13px;height:13px;"></i>
+          <i data-lucide="notebook" style="width:13px;height:13px;"></i>
           <span>Notes</span>
           <kbd class="menu-kbd">Alt+Shift+N</kbd>
         </button>
@@ -48,14 +38,13 @@
           <i data-lucide="message-circle" style="width:13px;height:13px;"></i>
           <span>Quick Interaction</span>
         </button>
-        <button type="button" class="menu-item" id="menuItemBreakNotifier" role="menuitem">
-          <i data-lucide="clock" style="width:13px;height:13px;"></i>
-          <span>Break Notifier</span>
-          <kbd class="menu-kbd">Alt+Shift+B</kbd>
-        </button>
         <button type="button" class="menu-item" id="menuItemEditType" role="menuitem">
           <i data-lucide="pencil" style="width:13px;height:13px;"></i>
           <span>Edit Vetting Items</span>
+        </button>
+        <button type="button" class="menu-item" id="menuItemStats" role="menuitem">
+          <i data-lucide="chart-column" style="width:13px;height:13px;"></i>
+          <span>My stats</span>
         </button>
         <button type="button" class="menu-item" id="menuItemShortcuts" role="menuitem">
           <i data-lucide="keyboard" style="width:13px;height:13px;"></i>
@@ -72,11 +61,14 @@
       <!-- Main Scrollable Form Area -->
       <div class="scroll-pane" id="mainForm"></div>
 
+      <!-- Saved contacts, for types that only send an SMS -->
+      <div class="contacts-view" id="contactsView" hidden></div>
+
       <!-- Compact Footer -->
       <footer class="footer-bar">
-        <!-- Collapsible Preview Drawer -->
-        <div class="preview-drawer" id="previewDrawer">
-          <pre id="previewText" class="empty">Nothing filled yet</pre>
+        <!-- Reasons to decline, over the dimmed form -->
+        <div class="decline-scrim" id="declineScrim" hidden>
+          <div class="decline-panel" id="declinePanel" role="menu" aria-label="Decline reasons"></div>
         </div>
 
         <!-- Outcome Action Selector Chips Row -->
@@ -85,31 +77,8 @@
         <!-- Contextual DIY Action Chips Row -->
         <div class="diy-chips-row" id="diyChipsRow" style="display:none;"></div>
 
-        <!-- Material Underline Comment Input with Suggestions -->
-        <div class="field-container comment-container">
-          <div class="material-field" id="commentFieldBox">
-            <label class="mat-label" for="commentInput">Notes / Comment (optional)</label>
-            <textarea class="mat-input vfield-textarea" id="commentInput" rows="1" data-max-lines="4" autocomplete="off"
-              spellcheck="false"></textarea>
-            <div class="mat-underline-continuous"></div>
-          </div>
-          <ul class="comment-suggestions-menu" id="commentSuggestionsMenu" role="listbox"></ul>
-          <div class="notes-line-picker" id="notesLinePicker" style="display:none;">
-            <span class="nlp-label">Max lines:</span>
-            <button type="button" class="nlp-btn" data-lines="2">2</button>
-            <button type="button" class="nlp-btn" data-lines="3">3</button>
-            <button type="button" class="nlp-btn" data-lines="4">4</button>
-            <button type="button" class="nlp-btn" data-lines="5">5</button>
-            <button type="button" class="nlp-btn" data-lines="8">8</button>
-          </div>
-        </div>
-
         <!-- Action Row -->
         <div class="action-row">
-          <button class="btn-action btn-eye" id="btnTogglePreview" title="Toggle copy preview (Alt+Shift+P)"
-            aria-label="Toggle preview">
-            <i data-lucide="eye" style="width:14px;height:14px;"></i>
-          </button>
           <div class="middle-action-wrap">
             <button class="btn-action btn-clear flip-visible" id="btnClear" title="Clear filled items">
               <i data-lucide="trash-2" style="width:12px;height:12px;"></i>
@@ -121,20 +90,15 @@
               <span id="pasteBtnText">Paste</span>
             </button>
           </div>
-          <button class="btn-action btn-copy" id="btnCopy" title="Copy to clipboard (Ctrl+Enter)">
-            <i data-lucide="copy" style="width:12px;height:12px;"></i>
-            <span id="copyBtnText">Copy</span>
+          <button class="btn-action btn-decline" id="btnDecline" aria-haspopup="menu" aria-expanded="false" hidden><span>Decline</span></button>
+          <button class="btn-action btn-copy" id="btnCopy" title="Copy to clipboard (Ctrl+Enter)" aria-label="Copy">
+            <span class="lay">
+              <b><i data-lucide="copy" style="width:12px;height:12px;"></i>Copy</b>
+              <b><i data-lucide="check" style="width:12px;height:12px;"></i>Copied</b>
+            </span>
           </button>
         </div>
       </footer>
-
-      <!-- Ambient Minimal Break Bar at Bottom -->
-      <div class="ambient-break-bar unconfigured" id="ambientBreakBar" title="Click to set Break Schedule">
-        <span class="ambient-break-icon" id="ambientBreakIcon" style="display:inline-flex;align-items:center;">
-          <i data-lucide="clock" style="width:12px;height:12px;"></i>
-        </span>
-        <span class="ambient-break-text" id="ambientBreakText">Set Break Notifier</span>
-      </div>
 
       <!-- Sub-view: Settings & Theme Screen -->
       <div class="view-sub" id="settingsView" style="display:none;">
@@ -154,7 +118,7 @@
 
           <div class="section-head" style="margin-top:14px;">Auto-Clear Details After Copy</div>
           <p style="font-size:10.5px;color:var(--text-muted);margin-bottom:6px;">Wipes customer data after a countdown.
-            Typing or clicking Cancel in the top banner halts it.</p>
+            Typing or clicking Cancel in the bottom line halts it.</p>
           <div class="setting-chips" id="autoClearChips">
             <button class="chip" data-ac="0">Off (Default)</button>
             <button class="chip" data-ac="5">5s</button>
@@ -164,38 +128,14 @@
             <button class="chip" data-ac="60">1m</button>
           </div>
 
-          <div class="section-head" style="margin-top:14px;">Floating Call Items</div>
+          <div class="section-head" style="margin-top:14px;">Callpad</div>
           <label class="setting-toggle-row">
             <div class="setting-toggle-info">
-              <span>Clear floating call items on clear vetting</span>
-              <span class="setting-toggle-sub">Warning: Floating call items cannot be restored via the Undo
-                action.</span>
+              <span>Empty all Callpads on Clear</span>
+              <span class="setting-toggle-sub">Undo brings them back.</span>
             </div>
             <input type="checkbox" id="chkClearCallpadOnClear" class="custom-chk">
           </label>
-
-          <div class="section-head" style="margin-top:14px;">Notes / Comment Input</div>
-          <p style="font-size:10.5px;color:var(--text-muted);margin-bottom:6px;">Configure whether the bottom notes
-            field auto-expands and set maximum lines.</p>
-          <label class="setting-toggle-row">
-            <div class="setting-toggle-info">
-              <span>Multiline (expandable)</span>
-              <span class="setting-toggle-sub">Auto-expands on typing or Shift+Enter</span>
-            </div>
-            <input type="checkbox" id="chkNotesMultiline" class="custom-chk" checked>
-          </label>
-          <div id="notesMaxLinesSettingRow" style="margin-top:8px;">
-            <div
-              style="font-size:10px;font-weight:600;color:var(--text-muted);margin-bottom:4px;text-transform:uppercase;letter-spacing:0.04em;">
-              Max Auto-Expand Lines</div>
-            <div class="setting-chips" id="notesMaxLinesChips">
-              <button class="chip" data-lines="2">2</button>
-              <button class="chip" data-lines="3">3</button>
-              <button class="chip" data-lines="4">4</button>
-              <button class="chip" data-lines="5">5</button>
-              <button class="chip" data-lines="8">8</button>
-            </div>
-          </div>
 
           <div class="section-head" style="margin-top:16px;">Configuration & Data</div>
           <div style="display:flex;gap:6px;margin-bottom:8px;">
@@ -235,6 +175,17 @@
         </div>
       </div>
 
+      <!-- Sub-view: My stats -->
+      <div class="view-sub" id="statsView" hidden>
+        <div class="view-header">
+          <button class="ibtn" id="btnBackStats" title="Back" aria-label="Back">
+            <i data-lucide="chevron-left" style="width:13px;height:13px;"></i>
+          </button>
+          <span class="view-title">My stats</span>
+        </div>
+        <div class="scroll-pane st" id="statsBody"></div>
+      </div>
+
       <!-- Sub-view: Edit Vetting Items Screen -->
       <div class="view-sub" id="editView" style="display:none;">
         <div class="view-header">
@@ -249,30 +200,28 @@
       <!-- Sub-view: Notes Screen -->
       <div class="view-sub" id="notesView" style="display:none;">
         <div class="view-header">
-          <button class="ibtn" id="btnBackNotes" title="Back" aria-label="Back">
-            <i data-lucide="chevron-left" style="width:13px;height:13px;"></i>
+          <button type="button" class="notes-back" id="btnBackNotes" title="Close Notes (Esc)">
+            <i data-lucide="chevron-left" style="width:15px;height:15px;"></i>
+            <span>Back</span>
           </button>
-          <div id="noteSelectMount" class="c-select note-c-select"></div>
-          <button class="ibtn primary" id="btnNewNote" title="New Note" aria-label="New Note">
+          <div class="nb" id="notesBox"></div>
+          <button type="button" class="notes-new" id="btnNewNote" title="New note">
             <i data-lucide="plus" style="width:13px;height:13px;"></i>
-          </button>
-          <button class="ibtn" id="btnCopyNote" title="Copy Note" aria-label="Copy Note">
-            <i data-lucide="copy" style="width:13px;height:13px;"></i>
-          </button>
-          <button class="ibtn" id="btnDeleteNote" title="Delete Note" aria-label="Delete Note">
-            <i data-lucide="trash-2" style="width:13px;height:13px;"></i>
+            <span>New</span>
           </button>
         </div>
-        <div class="note-canvas-wrap">
-          <input type="text" class="note-title-input" id="noteTitleInput" placeholder="Untitled Note" autocomplete="off"
-            spellcheck="false">
-          <div class="note-editor-container" id="noteEditorContainer">
-            <div id="noteQuillMount"></div>
+        <div class="note-edited" id="noteEdited"></div>
+        <div class="note-text" id="noteQuillMount"></div>
+        <div class="note-bar" id="noteBar">
+          <div class="note-formats" id="noteFormats" role="group" aria-label="Formatting">
+            <button type="button" data-format="bold" title="Bold (Ctrl+B)" aria-label="Bold (Ctrl+B)" aria-pressed="false"><b>B</b></button>
+            <button type="button" data-format="italic" title="Italic (Ctrl+I)" aria-label="Italic (Ctrl+I)" aria-pressed="false"><i>I</i></button>
+            <button type="button" data-format="underline" title="Underline (Ctrl+U)" aria-label="Underline (Ctrl+U)" aria-pressed="false"><u>U</u></button>
+            <span></span>
+            <button type="button" data-format="bullet" title="Bullets" aria-label="Bullets" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg></button>
+            <button type="button" data-format="ordered" title="Numbers" aria-label="Numbers" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 6h10M10 12h10M10 18h10M4 5l1.5-1v5M4 15.5c.3-1.3 2.6-1.3 2.6.2 0 1-2.6 2-2.6 3.3h2.7"/></svg></button>
           </div>
-          <div class="note-status-bar">
-            <span id="noteSaveStatus">Saved</span>
-            <span id="noteWordCharCount">0 chars</span>
-          </div>
+          <button type="button" class="note-copy" id="btnCopyNote"></button>
         </div>
       </div>
 
@@ -323,112 +272,10 @@
         </div>
         <div class="scroll-pane" style="padding:8px 10px;" id="quickInteractionList"></div>
       </div>
-
-      <!-- Sub-view: Break Notifier Screen -->
-      <div class="view-sub" id="breakNotifierView" style="display:none;">
-        <div class="view-header">
-          <button class="ibtn" id="btnBackBreakNotifier" title="Back to main">
-            <i data-lucide="chevron-left" style="width:13px;height:13px;"></i>
-          </button>
-          <span class="view-title">Break Notifier</span>
-        </div>
-        <div class="scroll-pane" style="padding:8px 10px;">
-          <!-- Live Status Card -->
-          <div class="break-status-card" id="breakStatusCard">
-            <div class="break-status-top">
-              <span class="break-status-label" id="breakEventTitle">Next Event</span>
-              <span class="break-status-tag" id="breakEventTag">Schedule</span>
-            </div>
-            <div class="break-countdown-big" id="breakCountdownBig">--:--:--</div>
-            <div class="break-progress-wrap">
-              <div class="break-progress-bar" id="breakProgressBar" style="width:0%;"></div>
-            </div>
-            <div class="break-status-sub" id="breakStatusSub">Configure your schedule below</div>
-          </div>
-
-          <!-- Schedule Times Form -->
-          <div class="section-head" style="margin-top:12px;">Break Schedule</div>
-          <div class="break-schedule-grid">
-            <div class="break-time-row">
-              <div class="break-time-label">
-                <span>Break 1</span>
-                <span class="break-time-calc" id="break1Calc">Starts --:-- • Ends --:-- (10m)</span>
-              </div>
-              <input type="time" class="break-time-input" id="break1Start" step="60">
-            </div>
-
-            <div class="break-time-row">
-              <div class="break-time-label">
-                <span>Lunch</span>
-                <span class="break-time-calc" id="lunchCalc">Starts --:-- • Ends --:-- (40m)</span>
-              </div>
-              <input type="time" class="break-time-input" id="lunchStart" step="60">
-            </div>
-
-            <div class="break-time-row">
-              <div class="break-time-label">
-                <span>Break 2</span>
-                <span class="break-time-calc" id="break2Calc">Starts --:-- • Ends --:-- (10m)</span>
-              </div>
-              <input type="time" class="break-time-input" id="break2Start" step="60">
-            </div>
-
-            <div class="break-time-row">
-              <div class="break-time-label">
-                <span>Shift End</span>
-                <span class="break-time-calc" id="shiftEndCalc">Shift ends at --:--</span>
-              </div>
-              <input type="time" class="break-time-input" id="shiftEnd" step="60">
-            </div>
-          </div>
-
-          <!-- Pre-break Heads-up Warning -->
-          <div class="break-pre-reminder-box" style="margin-top:12px;margin-bottom:12px;background:var(--bg-panel-alt);border:1px solid var(--border-line);border-radius:var(--radius-sm);padding:8px 10px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-              <span style="font-size:11px;font-weight:600;color:var(--text-main);">Pre-break Heads-up Alert</span>
-              <span id="preBreakBadge" style="font-size:10px;color:var(--color-primary);font-weight:600;">2m before</span>
-            </div>
-            <div style="font-size:9.5px;color:var(--text-muted);margin-bottom:8px;">Advance reminder before break starts so you can wrap up calls</div>
-            <div class="pre-break-chips" id="preBreakChips" style="display:flex;gap:6px;">
-              <button type="button" class="pre-chip" data-min="0">Off</button>
-              <button type="button" class="pre-chip" data-min="1">1m</button>
-              <button type="button" class="pre-chip active" data-min="2">2m</button>
-              <button type="button" class="pre-chip" data-min="5">5m</button>
-            </div>
-          </div>
-
-          <!-- Notification Toggles -->
-          <div class="section-head" style="margin-top:14px;">Notification Alerts</div>
-          <div class="break-toggles-list">
-            <label class="break-toggle-row">
-              <div class="break-toggle-info">
-                <span>Active Page Break Overlay</span>
-                <span style="font-size:9.5px;color:var(--text-muted);display:block;">Show live break screensaver on active tab</span>
-              </div>
-              <input type="checkbox" id="chkShowPageOverlay" class="custom-chk" checked>
-            </label>
-            <div style="display:flex;justify-content:flex-end;margin-top:2px;margin-bottom:6px;">
-              <button type="button" id="btnPreviewOverlay" class="btn btn-sm btn-subtle" style="font-size:10.5px;padding:3px 9px;border-radius:999px;">
-                Preview Overlay Now
-              </button>
-            </div>
-            <label class="break-toggle-row">
-              <div class="break-toggle-info">
-                <span>System Notification</span>
-                <span class="break-toggle-warn" id="notifBlockedBadge" style="display:none;">Blocked in browser settings</span>
-              </div>
-              <input type="checkbox" id="chkNotifyDesktop" class="custom-chk">
-            </label>
-            <label class="break-toggle-row">
-              <div class="break-toggle-info">
-                <span>Toast Notification</span>
-              </div>
-              <input type="checkbox" id="chkNotifyToast" class="custom-chk" checked>
-            </label>
-          </div>
-        </div>
-      </div>
     </div> <!-- /.views-root -->
+
+    <!-- Every message shows here, right above the buttons -->
+    <div class="msg-line" id="msgLine" role="status"></div>
 
     <!-- Variable Fill Modal for Quick SMS / Quick Interaction -->
     <div class="modal-overlay" id="varFillOverlay" style="display:none;"></div>
@@ -500,11 +347,22 @@
     <div class="callpad-overlay" id="callPadOverlay" style="display:none;"></div>
     <div class="callpad-popover" id="callPadPopover" style="display:none;" role="dialog" aria-label="Callpad"></div>
 
-    <!-- Draggable Floating Action Button (FAB) -->
-    <button type="button" class="callpad-fab" id="callPadFab" title="Callpad Scratchpad (Alt+Shift+C)"
-      aria-label="Callpad Scratchpad">
-      <i data-lucide="clipboard" style="width:14px;height:14px;"></i>
-    </button>
+    <!-- Quick notes -->
+    <div class="qn-overlay" id="quickNotesOverlay" hidden></div>
+    <div class="qn" id="quickNotes" role="dialog" aria-label="Quick notes" hidden></div>
+
+    <!-- Floating button: Quick notes, with Callpad sliding out of it -->
+    <div class="quick-dock" id="quickDock">
+      <button type="button" class="quick-main" id="quickMain" title="Quick notes" aria-label="Quick notes">
+        <i data-lucide="zap" style="width:16px;height:16px;"></i>
+      </button>
+      <button type="button" class="quick-pad" id="quickPad" title="Callpad (Alt+Shift+C)" aria-label="Callpad">
+        <i data-lucide="clipboard" style="width:16px;height:16px;"></i>
+      </button>
+      <button type="button" class="quick-book" id="quickBook" title="Notes (Alt+Shift+N)" aria-label="Notes" aria-pressed="false">
+        <i data-lucide="notebook" style="width:16px;height:16px;"></i>
+      </button>
+    </div>
   </div> <!-- /#app -->
 
   <script type="module" src="./panel.ts"></script>
