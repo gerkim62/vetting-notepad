@@ -5,9 +5,8 @@ export type MessageTone = 'info' | 'success' | 'warn' | 'danger';
 export interface MessageAction { label: string; run: () => void }
 export interface Message {
   text: string;
-  /** Shown over the text, with a tick. The text is then larger, and `more` counts what it leaves out. */
+  /** Shown before the text, with a tick. The text then stays on one row, cut at the end if it is long. */
   title?: string;
-  more?: number;
   tone?: MessageTone;
   actions?: MessageAction[];
   /** How long it shows. 0 keeps it until it is acted on, closed or cleared, which needs a `key`. */
@@ -20,10 +19,10 @@ export interface Message {
   behind?: boolean;
 }
 
-/** The message for a copied note: its first line, and how many more there are. */
+/** The message for a copied note: its first line. Of a declined one only the reason, which is what there is room for. */
 export function copiedMessage(note: string): Message {
-  const [first = '', ...rest] = note.split('\n').filter(line => line.trim());
-  return { title: 'Copied', text: first, more: rest.length, ms: 4000 };
+  const first = note.split('\n').find(line => line.trim()) ?? '';
+  return { title: 'Copied', text: first.replace(/^[^:]*: Declined, /, ''), ms: 2500 };
 }
 
 /**
@@ -93,6 +92,12 @@ export class MessageLine {
       this.closed.set(message.key ?? '', message.reason ?? '');
       this.staying = this.staying.filter(m => m !== message);
     }
+    this.render();
+  }
+
+  /** Ends a short message, because its action no longer fits what happened since. */
+  endPassing(): void {
+    this.dropPassing();
     this.render();
   }
 
@@ -185,8 +190,9 @@ export class MessageLine {
       title.append(message.title);
       body.append(title);
     }
-    body.append(make('span', 'msg-text', message.text));
-    if (message.more) body.append(make('small', 'msg-more', `and ${message.more} ${message.more > 1 ? 'details' : 'detail'}`));
+    const text = make('span', 'msg-text', message.text);
+    if (message.title) text.title = message.text;
+    body.append(text);
     const close = button('msg-close', '', () => this.close());
     close.innerHTML = renderIcon('X', { size: 14, strokeWidth: 2.4 });
     close.title = 'Close';

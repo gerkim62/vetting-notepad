@@ -92,14 +92,11 @@ describe('panel with View 360 answers', () => {
     expect(document.getElementById('mainForm')!.textContent).not.toMatch(/Passed|Failed/);
   });
 
-  it('replaces the details already typed when Send is pressed, and keeps the other answers', async () => {
+  it('replaces the details already typed when Send is pressed, and keeps the other answers', () => {
     answer('sw_yob', '1991');
     answer('sw_storo', '500');
     post(V360_LINK, snap());
     expect([input('sw_yob').value, input('sw_storo').value, failed('sw_yob')]).toEqual(['1990', '500', false]);
-    await Promise.resolve();
-    act('Undo');
-    expect([input('sw_yob').value, input('sw_name').value]).toEqual(['1991', '']);
   });
 
   it('does not refill a detail the agent emptied', () => {
@@ -158,16 +155,20 @@ describe('panel with View 360 answers', () => {
     expect([mark('sw_mpesa_bal'), input('sw_mpesa_bal').placeholder, mark('sw_storo')]).toEqual(['', '', '']);
   });
 
-  it('undoes the fill, but not what was typed since', () => {
+  it('says nothing when it fills the form, because the fields show it', () => {
     post(V360_LINK, snap());
-    expect(message()).toBe('Filled from 360');
-    return Promise.resolve().then(() => {
-      answer('sw_yob', '1999');
-      act('Undo');
-      expect([input('sw_name').value, input('sw_yob').value]).toEqual(['', '1999']);
-      expect(input('sw_mpesa_bal').placeholder).toBe('');
-      expect(post(V360_UPDATE, snap())).toHaveBeenCalledWith({ ok: false });
-    });
+    expect(message()).toBe('');
+    expect(['sw_name', 'sw_idnum'].map(id => box(id).classList.contains('just-filled') && box(id).classList.contains('growing'))).toEqual([true, true]);
+    post(V360_LINK, snap());
+    expect([box('sw_name').classList.contains('just-filled'), box('sw_name').classList.contains('growing')]).toEqual([true, false]);
+  });
+
+  it('takes away the Undo of a clear when a customer is sent, so it cannot bring the last one back', () => {
+    answer('sw_storo', '500');
+    document.getElementById('btnClear')!.click();
+    expect(actions()).toEqual(['Undo']);
+    post(V360_LINK, snap());
+    expect([message(), actions(), input('sw_storo').value]).toEqual(['', [], '']);
   });
 
   it('passes and fails typed answers, and counts them', () => {
@@ -587,7 +588,7 @@ describe('calling number and the next customer', () => {
     expect(message()).toMatch(/^New customer in 360/);
   });
 
-  it('starts over when another customer is sent, and Undo brings everything back', () => {
+  it('starts over in every type when another customer is sent', () => {
     call('711111111');
     answer('sw_storo', '500');
     openType('PUK Retrieval');
@@ -597,10 +598,6 @@ describe('calling number and the next customer', () => {
     expect([input('puk_idnum').value, input('puk_callno').value]).toEqual([ANN, '711111111']);
     openType('SIM Swap');
     expect([input('sw_storo').value, input('sw_idnum').value]).toEqual(['', ANN]);
-    act('Undo');
-    expect([input('sw_storo').value, input('sw_callno').value]).toEqual(['500', '0711000000']);
-    openType('PUK Retrieval');
-    expect(input('puk_idnum').value).toBe(JANE);
   });
 
   it('starts over on Send after a new call, even with no ID number in the form', () => {
@@ -883,7 +880,7 @@ describe('the Decline button', () => {
 
   it('shows the copied note once the panel has closed, and nothing when the reason is taken off', async () => {
     btn().click(); tile('Whitelisted').click(); await settle();
-    await vi.waitFor(() => expect(message()).toBe('Swap: Declined, line to swap whitelisted, visit RC'));
+    await vi.waitFor(() => expect(message()).toBe('line to swap whitelisted, visit RC'));
     expect([document.body.classList.contains('declining'), document.querySelector('#msgLine .msg-title')!.textContent]).toEqual([false, 'Copied']);
     btn().click();
     expect(message()).toBe('');
@@ -1057,9 +1054,6 @@ describe('saved contacts in place of the questions', () => {
     post(V360_LINK, snap());
     await settle();
     expect([el('ctCode').value, el('ctDock').hidden, (await saved()).length]).toEqual(['', true, 2]);
-    act('Undo');
-    pick('KPLC');
-    expect(el('ctCode').value).toBe('TLN4AB12CH');
   });
 
   it('takes the code out of an old note of this type', async () => {

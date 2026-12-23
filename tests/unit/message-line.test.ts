@@ -21,17 +21,24 @@ describe('messages', () => {
     expect([said(), el.classList.contains('on')]).toEqual(['', false]);
   });
 
-  it('shows the first line of a copied note and counts the others', () => {
-    line.show(copiedMessage('Swap: Declined\nName: JANE\n\nID: 1'));
-    expect([el.querySelector('.msg-title')!.textContent, said(), el.querySelector('.msg-more')!.textContent]).toEqual(['Copied', 'Swap: Declined', 'and 2 details']);
-    line.show(copiedMessage('One\nTwo'));
-    expect(el.querySelector('.msg-more')!.textContent).toBe('and 1 detail');
-    line.show(copiedMessage('One'));
-    expect(el.querySelector('.msg-more')).toBeNull();
-    vi.advanceTimersByTime(3999);
+  it('shows the first line of a copied note, and only the reason of a declined one', () => {
+    line.show(copiedMessage('Swap: Declined, line to swap pooled, visit RC\nName: JANE'));
+    expect([el.querySelector('.msg-title')!.textContent, said(), el.querySelector<HTMLElement>('.msg-text')!.title])
+      .toEqual(['Copied', 'line to swap pooled, visit RC', 'line to swap pooled, visit RC']);
+    line.show(copiedMessage('\nOne\nTwo'));
+    vi.advanceTimersByTime(2499);
     expect(said()).toBe('One');
     vi.advanceTimersByTime(1);
     expect(said()).toBe('');
+  });
+
+  it('ends a short message early, and leaves one that stays', () => {
+    stay();
+    line.show({ text: 'Cleared', ms: 6000, actions: [{ label: 'Undo', run: () => {} }] });
+    line.endPassing();
+    expect(said()).toBe('Stay');
+    line.endPassing();
+    expect(said()).toBe('Stay');
   });
 
   it('brings a staying message back after a short one, without a time line', () => {

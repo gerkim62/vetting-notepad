@@ -706,6 +706,20 @@ input, select, textarea { font: inherit; color: inherit; border: 0; background: 
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
+  transition: height 0.12s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.mat-label {
+  transition: transform 0.12s cubic-bezier(0.4, 0, 0.2, 1), bottom 0.12s cubic-bezier(0.4, 0, 0.2, 1), color 0.12s;
+}
+.mat-underline-rest, .mat-underline-continuous { transition: background-color 0.12s, opacity 0.12s, height 0.12s; }
+/* View 360 fills a form that is drawn anew, so there is nothing to change from. */
+.material-field.growing { animation: field-grow 0.12s cubic-bezier(0.4, 0, 0.2, 1); }
+.material-field.growing .mat-label { animation: label-rise 0.12s cubic-bezier(0.4, 0, 0.2, 1); }
+@keyframes field-grow { from { height: 22px; } }
+@keyframes label-rise { from { bottom: 3px; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .material-field, .mat-label, .mat-underline-rest, .mat-underline-continuous { transition: none; }
+  .material-field.growing, .material-field.growing .mat-label { animation: none; }
 }
 
 /* Expanded state: when focused, has value, or has pass/fail status */
@@ -1376,14 +1390,15 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 8px 8px 11px 14px;
+  min-height: 36px;
+  padding: 4px 8px 6px 12px;
   overflow: hidden;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--text-main);
   background: var(--bg-hover);
   border-top: 1px solid var(--border-line);
-  border-radius: 14px 14px 0 0;
+  border-radius: 10px 10px 0 0;
   box-shadow: 0 -6px 18px #00000024;
   z-index: 79;
   animation: msg-in 0.14s ease-out;
@@ -1395,22 +1410,21 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
 @media (prefers-reduced-motion: reduce) { .msg-line { animation: none; } }
 #mainForm { margin-bottom: var(--message, 0); }
 .msg-body { flex: 1; min-width: 0; line-height: 1.4; overflow-wrap: anywhere; }
-.msg-line button { flex: none; height: 30px; border-radius: 8px; }
+.msg-line button { flex: none; height: 24px; border-radius: 6px; }
 .msg-line button:hover { background: var(--border-line); }
 .msg-act { padding: 0 9px; font-weight: 600; color: var(--saf-emerald); }
-.msg-close { width: 30px; display: grid; place-items: center; color: var(--text-muted); }
+.msg-close { width: 26px; display: grid; place-items: center; color: var(--text-muted); }
 .msg-close:hover { color: var(--text-main); }
-.msg-line.titled { align-items: flex-start; min-height: 88px; padding-block: 11px 13px; }
-.titled .msg-title { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--text-muted); }
-.titled .msg-title svg { color: var(--saf-emerald); }
-.titled .msg-text { font-size: 14px; }
-.titled .msg-close { margin-top: -7px; }
-.msg-more { display: block; margin-top: 3px; font-size: 12px; font-weight: 400; color: var(--text-muted); }
+/* A copied note: one row. */
+.titled .msg-body { display: flex; align-items: center; gap: 5px; }
+.msg-title { flex: none; display: flex; align-items: center; gap: 4px; font-weight: 500; color: var(--text-muted); }
+.msg-title svg { color: var(--saf-emerald); }
+.titled .msg-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The time left. */
 .msg-time {
   position: absolute;
   inset: auto 0 0;
-  height: 3px;
+  height: 2px;
   background: var(--saf-emerald);
   opacity: 0.7;
   transform-origin: 0 50%;

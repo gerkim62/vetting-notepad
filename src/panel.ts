@@ -681,7 +681,6 @@ function startAutoClear(typeId) {
       for (const t of types) if (!hasWork(t)) delete formValues[t.id]?.[callerField(t)?.id];
       const nextCall = formCall !== calls.id && !anyWork();
       view360 = null;
-      messages.clear('customer');
       filledTypes = new Set();
       manualStatus = {};
       if (nextCall) fillCaller();
@@ -724,7 +723,6 @@ function resetCall(nextCustomer: V360Snapshot | null = null) {
   countedSms = new Set();
   callingNumber = '';
   autoNumber = '';
-  messages.clear('customer');
   fillCaller();
   redraw();
   glowCaller();
@@ -1626,34 +1624,15 @@ function recheckAnswers() {
   syncForm();
 }
 
-/** Returns an undo for what View 360 is about to fill. Fields the agent edits afterwards are left alone. */
-function rememberForms() {
-  const before = { values: structuredClone(formValues), status: structuredClone(itemStatus), manual: structuredClone(manualStatus), view360, filledTypes };
-  let after = null;
-  queueMicrotask(() => { after = { values: structuredClone(formValues), status: structuredClone(itemStatus) }; });
-  return () => {
-    for (const [typeId, values] of Object.entries(after?.values ?? {})) {
-      for (const [id, value] of Object.entries(values)) {
-        const status = itemStatus[typeId]?.[id] ?? null;
-        if (formValues[typeId]?.[id] !== value || status !== (after.status[typeId]?.[id] ?? null)) continue;
-        formValues[typeId][id] = before.values[typeId]?.[id] ?? '';
-        (itemStatus[typeId] ??= {})[id] = before.status[typeId]?.[id] ?? null;
-        if (before.manual[typeId]?.[id]) (manualStatus[typeId] ??= {})[id] = true;
-      }
-    }
-    view360 = before.view360;
-    filledTypes = before.filledTypes;
-    renderForm();
-  };
-}
-
-function glowFields(ids: string[]) {
+/** `small`: the fields that had no room for an answer yet, which grow as they fill. */
+function glowFields(ids: string[], small = new Set<string | undefined>()) {
   ids.forEach((id, i) => {
     const box = mainForm.querySelector<HTMLElement>(`.item-row[data-id="${id}"] .material-field`);
     if (!box) return;
     box.style.setProperty('--glow-delay', `${i * 90}ms`);
     box.classList.add('just-filled');
-    setTimeout(() => box.classList.remove('just-filled'), 1200 + i * 90);
+    box.classList.toggle('growing', small.has(id));
+    setTimeout(() => box.classList.remove('just-filled', 'growing'), 1200 + i * 90);
   });
 }
 
@@ -1663,21 +1642,18 @@ function receiveCustomer(snapshot: V360Snapshot) {
   disarmPaste();
   const idNumber = snapshot.refs.idNumber?.values[0] ?? '';
   const isNew = isNewCall() || isOtherCustomer(idNumber);
-  let undo;
-  if (isNew) {
-    const restore = resetCall();
-    undo = restore;
-  } else {
-    undo = rememberForms();
-  }
+  // An Undo from before would bring the last customer back over this one.
+  messages.endPassing();
+  if (isNew) resetCall();
   view360 = snapshot;
   shownId = idNumber;
   filledTypes = new Set();
   const filled = types.filter(t => t === curType() || hasWork(t)).map(t => ({ t, ids: fillType(t, true) }));
+  const small = new Set([...mainForm.querySelectorAll<HTMLElement>('.item-row:has(.material-field:not(.expanded))')].map(row => row.dataset.id));
   renderForm();
   recheckAnswers();
-  glowFields(filled.find(f => f.t === curType())?.ids ?? []);
-  messages.show({ key: 'customer', text: 'Filled from 360', ms: 6000, actions: [{ label: 'Undo', run: undo }] });
+  // The filling itself says that it worked, so there is no message.
+  glowFields(filled.find(f => f.t === curType())?.ids ?? [], small);
 }
 
 if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
@@ -3845,7 +3821,6 @@ function bindEditEvents() {
           extBtn.dataset.smsId = opt.value;
           extBtn.style.display = '';
         }
-        showToast(`Created SMS template "${opt.label}"`, null, null, 2000, 'info');
       }
     });
   });
@@ -4306,7 +4281,6 @@ function renderTemplateCards(container, list, type) {
           refreshTypeSelect();
           renderForm();
           if (quickSmsView) quickSmsView.style.display = 'none';
-          showToast(`Switched to ${types.find(t => t.id === typeId)?.name}`, null, null, 1800, 'info');
         }
       };
     });
@@ -5683,12 +5657,7 @@ function returnToVettingAndSearch() {
 }
 
 function showShortcutsDialog() {
-  AppDialog.shortcuts(DEFAULT_KEYBOARD_SHORTCUTS, (action, item) => {
-    const keyCombo = item && item.keys && item.keys.length ? item.keys.join('+') : '';
-    if (keyCombo && action !== 'showShortcuts') {
-      showBanner(`Tip: Use ${keyCombo} next time`, null, null, 2800, 'info');
-    }
-
+  AppDialog.shortcuts(DEFAULT_KEYBOARD_SHORTCUTS, action => {
     switch (action) {
       case 'toggleNotes':
         toggleNotesView();
