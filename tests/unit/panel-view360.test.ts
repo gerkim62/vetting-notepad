@@ -240,6 +240,16 @@ describe('panel with View 360 answers', () => {
     expect(box('sw_mpesa_bal').classList.contains('status-failed')).toBe(true);
   });
 
+  it('fails a date that matches nothing on screen, until the M-PESA date shows that it was right', () => {
+    post(V360_LINK, snap({ loading: true }));
+    answer('sw_regdate', '6/2020');
+    expect([failed('sw_regdate'), mark('sw_regdate')]).toEqual([true, '']);
+    post(V360_UPDATE, snap());
+    expect([failed('sw_regdate'), mark('sw_regdate')]).toEqual([false, '']);
+    answer('sw_regdate', '10/2026');
+    expect(failed('sw_regdate')).toBe(true);
+  });
+
   it('forgets the customer on Clear, and never stores them', async () => {
     post(V360_LINK, snap());
     answer('sw_yob', '1990');
@@ -442,11 +452,11 @@ describe('calling number and the next customer', () => {
   };
   const clear = () => document.getElementById('btnClear')!.click();
 
-  it('fills an empty form, and replaces only a number nobody touched', () => {
+  it('fills an empty form, and replaces a number that stands alone', () => {
     call('711111111');
     expect(input('sw_callno').value).toBe('711111111');
     expect(box('sw_callno').classList.contains('just-filled')).toBe(true);
-    expect(message()).not.toMatch(/New/);
+    expect(message()).not.toMatch(/New|Last|Recopy/);
     call('');
     expect(input('sw_callno').value).toBe('711111111');
     call('722222222');
@@ -454,7 +464,7 @@ describe('calling number and the next customer', () => {
     answer('sw_callno', '0733333333');
     call('');
     call('744444444');
-    expect(input('sw_callno').value).toBe('0733333333');
+    expect(input('sw_callno').value).toBe('744444444');
   });
 
   it('takes the same hash for the same call after the box was empty, and fills it again only in a cleared form', () => {
@@ -462,7 +472,7 @@ describe('calling number and the next customer', () => {
     answer('sw_storo', '500');
     call('');
     call('711111111', 'same1');
-    expect(message()).not.toMatch(/New/);
+    expect(message()).not.toMatch(/New|Last|Recopy/);
     call('');
     clear();
     expect(input('sw_callno').value).toBe('');
@@ -475,7 +485,7 @@ describe('calling number and the next customer', () => {
     answer('sw_storo', '500');
     call('');
     call('711111111', 'again2');
-    expect(message()).toMatch(/^New caller/);
+    expect(message()).toBe('Last SIM Swap not copied');
   });
 
   it('ignores a number without a proper hash, and a late tab with an older call', () => {
@@ -515,12 +525,12 @@ describe('calling number and the next customer', () => {
     answer('sw_storo', '500');
     await copy();
     call('');
-    expect(message()).not.toMatch(/New/);
+    expect(message()).not.toMatch(/New|Last|Recopy/);
     call('722222222');
     expect([input('sw_storo').value, input('sw_callno').value]).toEqual(['500', '711111111']);
-    expect(message()).toBe('New caller, PUK Retrieval not copied');
+    expect(message()).toBe('Last PUK Retrieval not copied');
     answer('sw_storo', '600');
-    expect(message()).toBe('New caller, SIM Swap and PUK Retrieval not copied');
+    expect(message()).toBe('Last PUK Retrieval not copied, recopy SIM Swap');
     expect(actions()).toEqual(['Clear']);
     act('Clear');
     expect([input('sw_storo').value, input('sw_callno').value]).toEqual(['', '722222222']);
@@ -528,7 +538,90 @@ describe('calling number and the next customer', () => {
     expect([input('puk_name').value, input('puk_callno').value]).toEqual(['', '722222222']);
     act('Undo');
     expect([input('puk_name').value, input('puk_callno').value]).toEqual(['JANE', '711111111']);
-    expect(message()).toBe('New caller, SIM Swap and PUK Retrieval not copied');
+    expect(message()).toBe('Last PUK Retrieval not copied, recopy SIM Swap');
+  });
+
+  it('never calls a copied note not copied, whatever is done after', async () => {
+    call('711111111');
+    post(V360_LINK, snap());
+    answer('sw_fuliza_limit', '1500.50');
+    await copy();
+    document.querySelector<HTMLElement>('[data-action-id="swap_apps_wiped"]')!.click();
+    call('722222222');
+    expect(message()).toBe('Recopy last SIM Swap');
+    await copy();
+    await settle();
+    expect(message()).toBe('New caller');
+  });
+
+  it('clears by itself for a new caller once everything is copied, and Undo brings it back as the previous one', async () => {
+    call('711111111');
+    post(V360_LINK, snap());
+    answer('sw_storo', '500');
+    await copy();
+    call('722222222');
+    expect([message(), actions()]).toEqual(['Cleared for the new caller', ['Undo']]);
+    expect([input('sw_callno').value, input('sw_storo').value, input('sw_name').value]).toEqual(['722222222', '', '']);
+    act('Undo');
+    expect([input('sw_callno').value, input('sw_storo').value, mark('sw_callno')]).toEqual(['711111111', '500', 'Previous caller']);
+    expect(message()).toBe('New caller');
+    openType('PUK Retrieval');
+    expect([input('puk_callno').value, input('puk_name').value, mark('puk_callno')]).toEqual(['722222222', '', '']);
+  });
+
+  it('gives empty forms to the new caller, keeps the work of the one before, and clears only that', async () => {
+    call('711111111');
+    post(V360_LINK, snap());
+    answer('sw_storo', '500');
+    openType('PUK Retrieval');
+    document.getElementById('btnClear')!.click();
+    act('Undo');
+    openType('Agent Reversal');
+    call('722222222');
+    expect([input('ar_callno').value, mark('ar_callno')]).toEqual(['722222222', '']);
+    expect(message()).toBe('Last SIM Swap not copied');
+    openType('SIM Swap');
+    expect([input('sw_callno').value, mark('sw_callno'), box('sw_callno').classList.contains('old-number')]).toEqual(['711111111', 'Previous caller', true]);
+    let note = '';
+    setClipboard('', x => { note = x; });
+    document.getElementById('btnCopy')!.click();
+    await vi.waitFor(() => expect(note).toContain('711111111'));
+    expect(note).not.toContain('722222222');
+    answer('sw_storo', '600');
+    openType('Agent Reversal');
+    answer('ar_till_msisdn', '0733333333');
+    act('Clear');
+    expect([input('ar_callno').value, input('ar_till_msisdn').value]).toEqual(['722222222', '0733333333']);
+    openType('SIM Swap');
+    expect([input('sw_callno').value, input('sw_storo').value, input('sw_name').value, mark('sw_callno')]).toEqual(['722222222', '', '', '']);
+    act('Undo');
+    expect([input('sw_callno').value, input('sw_storo').value, mark('sw_callno')]).toEqual(['711111111', '600', 'Previous caller']);
+  });
+
+  it('keeps each number apart over several calls, and frees a form that is emptied by hand', () => {
+    call('711111111');
+    answer('sw_storo', '500');
+    call('722222222');
+    openType('PUK Retrieval');
+    answer('puk_name', 'ANN');
+    call('733333333');
+    expect([input('puk_callno').value, mark('puk_callno')]).toEqual(['722222222', 'Previous caller']);
+    openType('SIM Swap');
+    expect(input('sw_callno').value).toBe('711111111');
+    answer('sw_storo', '');
+    expect([input('sw_callno').value, mark('sw_callno')]).toEqual(['733333333', '']);
+    answer('sw_callno', '0744444444');
+    openType('PUK Retrieval');
+    expect(input('puk_callno').value).toBe('722222222');
+  });
+
+  it('has nothing to copy in a type that only View 360 filled', () => {
+    call('711111111');
+    post(V360_LINK, snap());
+    call('722222222');
+    expect(message()).toBe('New caller');
+    answer('sw_storo', '500');
+    expect(message()).toBe('Last SIM Swap not copied');
   });
 
   it('offers Clear for a filled number only once its call has ended', () => {
@@ -581,13 +674,13 @@ describe('calling number and the next customer', () => {
   it('keeps a closed warning closed until someone else calls', () => {
     answer('sw_storo', '500');
     call('733333333');
-    expect(message()).toMatch(/^New caller/);
+    expect(message()).toBe('Last SIM Swap not copied');
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect(message()).toBe('');
     answer('sw_storo', '600');
     expect(message()).toBe('');
     call('744444444');
-    expect(message()).toMatch(/^New caller/);
+    expect(message()).toBe('Last SIM Swap not copied');
     call('');
     clear();
   });
@@ -595,8 +688,9 @@ describe('calling number and the next customer', () => {
   it('says only "New caller" once everything is copied', async () => {
     call('711111111');
     answer('sw_storo', '500');
-    await copy();
     call('722222222');
+    expect(message()).toBe('Last SIM Swap not copied');
+    await copy();
     expect(message()).toBe('New caller');
   });
 
@@ -610,14 +704,14 @@ describe('calling number and the next customer', () => {
     await vi.waitFor(() => expect(done).toMatch(/^Swap: Declined/));
     await settle();
     call('722222222');
-    expect(message()).toBe('New caller');
+    expect(message()).toBe('Cleared for the new caller');
   });
 
   it('treats a number the agent typed before it was reported as the same call', () => {
     answer('sw_callno', '0711111111');
     answer('sw_storo', '500');
     call('711111111');
-    expect(message()).not.toMatch(/New/);
+    expect(message()).not.toMatch(/New|Last|Recopy/);
   });
 
   it('clears the other types even when the open one is empty', () => {
@@ -643,13 +737,13 @@ describe('calling number and the next customer', () => {
     await settle();
     expect(message()).toBe('');
     show(ANN);
-    expect(message()).toBe('New customer in 360, SIM Swap not copied');
+    expect(message()).toBe('Last SIM Swap not copied');
     expect([input('sw_idnum').value, input('sw_storo').value]).toEqual([JANE, '500']);
     show('1234567');
     expect(message()).toBe('');
     show(ANN);
     call('711111111');
-    expect(message()).toBe('New caller, SIM Swap not copied');
+    expect(message()).toBe('Last SIM Swap not copied');
     act('Clear');
     answer('sw_storo', '1');
     await settle();
@@ -660,9 +754,9 @@ describe('calling number and the next customer', () => {
   it('does not take a wrong ID number from the customer for a new customer', async () => {
     show(JANE);
     answer('sw_idnum', '7777777');
-    expect(message()).not.toMatch(/New customer/);
+    expect(message()).not.toMatch(/New|Last|Recopy/);
     show(ANN);
-    expect(message()).toMatch(/^New customer in 360/);
+    expect(message()).toBe('Last SIM Swap not copied');
   });
 
   it('starts over in every type when another customer is sent', () => {
@@ -1127,10 +1221,20 @@ describe('saved contacts in place of the questions', () => {
     pick('KPLC');
     type('ctCode', 'TLN4AB12CH');
     call('711111111');
-    expect(message()).toBe('New caller, Paybill Reversal not copied');
+    expect(message()).toBe('Last Paybill Reversal not copied');
     post(V360_LINK, snap());
     await settle();
     expect([el('ctCode').value, el('ctDock').hidden, (await saved()).length]).toEqual(['', true, 2]);
+  });
+
+  it('counts a copied reversal as copied when the next customer calls', async () => {
+    call('711111111');
+    pick('KPLC');
+    type('ctCode', 'TLN4AB12CM');
+    await go();
+    await settle();
+    call('722222222');
+    expect(message()).toBe('Cleared for the new caller');
   });
 
   it('takes the code out of an old note of this type', async () => {

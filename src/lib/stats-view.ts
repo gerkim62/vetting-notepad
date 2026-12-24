@@ -1,10 +1,11 @@
-import { summarize, toCsv, type Ranked, type StatNames, type Stats, type StatsBook, type Summary } from './stats.js';
+import { summarize, toCsv, typesOf, type FieldStats, type Ranked, type StatNames, type Stats, type StatsBook, type Summary, type TypeStats } from './stats.js';
 import { escapeHtml } from './utils.js';
 
 const PERIODS = [
   { days: 1, label: 'Today', when: 'today', file: 'today' },
   { days: 7, label: '7 days', when: 'in the last 7 days', file: '7-days' },
-  { days: 30, label: '30 days', when: 'in the last 30 days', file: '30-days' }
+  { days: 30, label: '30 days', when: 'in the last 30 days', file: '30-days' },
+  { days: 90, label: '90 days', when: 'in the last 90 days', file: '90-days' }
 ];
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const SHORT_LIST = 6;
@@ -12,6 +13,17 @@ const CLEAR_MS = 4000;
 
 const number = (n: number): string => n.toLocaleString('en');
 const hourName = (h: number): string => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
+/** A share says little about a few vets. */
+const ENOUGH = 30;
+const share = (n = 0, of = 0): string => `${number(n)} of ${number(of)}${of >= ENOUGH ? ` (${Math.round(n / of * 100)}%)` : ''}`;
+const add = (counts: Record<string, number>, ...actions: string[]): number => (actions.length ? actions : Object.keys(counts)).reduce((n, a) => n + (counts[a] ?? 0), 0);
+const top = (counts: Record<string, number>): string | undefined => Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0];
+const TIMES: Record<string, string> = { under1: 'under 1 min', '1to2': '1-2 min', '2to4': '2-4 min', '4to10': '4-10 min', over10: 'over 10 min, may be left open' };
+const NEXT: Record<string, string> = { sms: 'an SMS', note: 'a quick note', switch: 'another type', edit: 'an edit', clear: 'Clear', other: 'something else' };
+const FIELD: [string, string][] = [
+  ['from360', 'from 360'], ['pasted', 'pasted'], ['typed', 'typed'], ['said', 'customer said'], ['fromnote', 'from a note'],
+  ['changed', 'changed'], ['failed', 'failed'], ['early', 'answered early'], ['blocked', 'paste refused']
+];
 const requests = (n: number): string => `${number(n)} ${n === 1 ? 'request' : 'requests'}`;
 
 export interface StatsViewDeps {
@@ -69,6 +81,32 @@ export class StatsView {
       }).join('')}</div><div class="st-axis">${marks.map(h => `<span>${hourName(h)}</span>`).join('')}</div></section>`;
   }
 
+  private field({ name, counts }: FieldStats): string {
+    const parts = FIELD.filter(([action]) => counts[action]).map(([action, text]) => `${text} ${number(counts[action] ?? 0)}`);
+    return `<div class="st-field"><b>${escapeHtml(name)}</b><span>${parts.join(', ')}</span></div>`;
+  }
+
+  /** What is known about one type. It opens on a click, so the page stays short. */
+  private type(t: TypeStats): string {
+    const { end, time, trace, next } = t;
+    const timed = add(time);
+    const cleared = add(trace, 'cleared', 'clearedNewCall');
+    const { none: _none, ...acted } = next;
+    const after = top(acted);
+    const band = top(time);
+    const lines: [string, string][] = [
+      ['Results', [['passed', 'passed'], ['failed', 'failed'], ['declined', 'declined'], ['unfinished', 'unfinished']]
+        .filter(([a = '']) => end[a]).map(([a = '', text]) => `${number(end[a] ?? 0)} ${text}`).join(', ')],
+      ['Time to copy', band ? `mostly ${TIMES[band]}: ${share(time[band], timed)}, includes talking` : ''],
+      ['After a copy', after ? `most often ${NEXT[after]}: ${share(next[after], add(next))}` : ''],
+      ['Copied again', trace.recopied ? `${share(trace.recopied, t.vets)}, after a change` : ''],
+      ['Not copied', cleared ? `${share(cleared, t.vets + cleared)} cleared` : '']
+    ];
+    return `<details class="st-type"><summary><span>${escapeHtml(t.name)}</span><b>${number(t.vets)}</b></summary>
+      <dl>${lines.filter(([, text]) => text).map(([name, text]) => `<dt>${name}</dt><dd>${text}</dd>`).join('')}</dl>
+      ${t.fields.length ? `<h4>Fields, in ${number(t.vets)} ${t.vets === 1 ? 'vet' : 'vets'}</h4>${t.fields.map(f => this.field(f)).join('')}` : ''}</details>`;
+  }
+
   private draw(): void {
     clearTimeout(this.clearTimer);
     const { days, when } = this.chosen;
@@ -77,6 +115,7 @@ export class StatsView {
       return;
     }
     const s = summarize(this.stats, this.deps.names, days, new Date());
+    const types = typesOf(this.stats, this.deps.names, days, new Date());
     const vets = s.passed + s.failed + s.declined;
     this.root.innerHTML = `
       <div class="st-period" role="group" aria-label="Period">${PERIODS.map((p, i) =>
@@ -85,12 +124,13 @@ export class StatsView {
       ${s.asked.length ? `<section><h3>What customers ask</h3>${this.bars(s.asked, 'asked')}</section>` : ''}
       ${vets ? `<section><h3>How vets end</h3><div class="st-ends">${[['Passed', s.passed], ['Failed', s.failed], ['Declined', s.declined]].map(([name, n]) =>
         `<div><b>${number(Number(n))}</b><span>${name}</span></div>`).join('')}</div>${s.reasons.length ? `<h4>Why declined</h4>${this.bars(s.reasons)}` : ''}</section>` : ''}
+      ${vets ? `<section><h3>By type</h3>${types.length ? types.map(t => this.type(t)).join('') : '<p>Not measured yet. It starts with your next vet.</p>'}</section>` : ''}
       ${s.guides.length ? `<section><h3>DIY guides</h3><table><tr><th>Guide</th><th>Sent</th><th>Educated</th></tr>${s.guides.map(g =>
         `<tr><td>${escapeHtml(g.name)}</td><td>${number(g.sent)}</td><td>${number(g.educated)}</td></tr>`).join('')}</table></section>` : ''}
       <section><h3>Features you use</h3>${s.used.length ? this.bars(s.used, 'used') : ''}
         ${s.unused.length ? `<h4>Not used ${when}</h4><p>${escapeHtml(s.unused.join(', '))}</p>` : ''}</section>
       ${s.busiest ? this.hours(s) : ''}
-      <footer>Only counts are saved, on this computer. No names, numbers or anything you type.
+      <footer>Only totals are saved, on this computer, for 90 days: requests per hour, and per day what you use, how forms are filled, how vets end and rough time ranges. No names, numbers, anything you type, or list of calls. An exported file is yours to delete.
         <div class="st-actions"><button type="button" data-export>Export raw</button><button type="button" data-clear>Clear my stats</button></div></footer>`;
   }
 

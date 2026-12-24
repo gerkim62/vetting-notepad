@@ -8,6 +8,7 @@ import defaultConfig from './safaricom-vetting-config.json';
 import { AppDialog, DEFAULT_KEYBOARD_SHORTCUTS } from './lib/dialog.js';
 import { CallTracker, V360_CALLER, V360_HELLO, callHash, callerNumber, isNumberQuestion, isPageReport, sameIdNumber } from './lib/caller.js';
 import { StatsBook, type Count, type StatNames } from './lib/stats.js';
+import { VetTrace, type How } from './lib/vet-trace.js';
 import { StatsView } from './lib/stats-view.js';
 import { tileSpans } from './lib/decline-rows.js';
 import { QuickButton, readPlace } from './lib/quick-button.js';
@@ -197,6 +198,11 @@ let autoNumber = '';
 const calls = new CallTracker();
 /** The call that the answers in the form belong to. */
 let formCall = 0;
+/**
+ * Forms, by type, that still hold an earlier caller's customer: who that was in View 360, and which attempt it was.
+ * They keep their own calling number. Every other form belongs to the caller on the line.
+ */
+let oldForms = new Map<string, { customer: V360Snapshot | null; attempt: number }>();
 /** The ID number of the customer open in View 360, for comparing only. */
 let shownId = '';
 /** The ID numbers typed in the form, and who was open in View 360 at that time. */
@@ -597,10 +603,17 @@ function syncFormValuesFromDom() {
   });
 }
 
+const attemptIn = (typeId: string): number => oldForms.get(typeId)?.attempt ?? callAttempt;
+function setAttempt(attempt: number) {
+  const old = oldForms.get(activeTypeId);
+  if (old) oldForms.set(activeTypeId, { ...old, attempt });
+  else callAttempt = attempt;
+}
+
 function noteInput(t: VettingType): NoteInput {
   return {
     values: formValues[t.id] ?? {}, status: itemStatus[t.id] ?? {}, order: fillingOrders[t.id], diy: activeDiyState[t.id],
-    outcome: activeOutcomeState[t.id], attempt: callAttempt, skip: isUnvettable
+    outcome: activeOutcomeState[t.id], attempt: attemptIn(t.id), skip: isUnvettable
   };
 }
 
@@ -669,21 +682,28 @@ function startAutoClear(typeId) {
     autoClearSeconds--;
     if (autoClearSeconds <= 0) {
       stopAutoClear();
+      countEvent('autoClear');
+      noteNext('none');
+      if (oldForms.has(typeId)) {
+        clearOldForms([typeId]);
+        showClearedFeedback();
+        return;
+      }
       formValues[typeId] = {};
       itemStatus[typeId] = {};
       activeDiyState[typeId] = [];
       delete activeOutcomeState[typeId];
       delete copiedForms[typeId];
+      delete fillingOrders[typeId];
+      vetTrace.drop(typeId);
       countedVets = Object.fromEntries(Object.entries(countedVets).filter(([, v]) => v.typeId !== typeId));
       countedSms = new Set();
       callingNumber = '';
       // A calling number that is alone in a type was only there because this one had it.
       for (const t of types) if (!hasWork(t)) delete formValues[t.id]?.[callerField(t)?.id];
-      const nextCall = formCall !== calls.id && !anyWork();
       view360 = null;
       filledTypes = new Set();
       manualStatus = {};
-      if (nextCall) fillCaller();
       renderForm();
       syncForm();
       showClearedFeedback();
@@ -699,12 +719,14 @@ function startAutoClear(typeId) {
 
 /** Returns a function that puts every form back as it is now. */
 function rememberCall(): () => void {
+  const restoreTrace = vetTrace.remember();
   const old = {
     values: structuredClone(formValues), status: structuredClone(itemStatus), diy: structuredClone(activeDiyState),
     outcome: structuredClone(activeOutcomeState), attempt: callAttempt, view360, filledTypes, manualStatus: structuredClone(manualStatus),
-    orders: structuredClone(fillingOrders), copiedForms, countedVets, countedSms, callingNumber, autoNumber, formCall, typedIds, typedWhileShown
+    orders: structuredClone(fillingOrders), copiedForms, countedVets, countedSms, callingNumber, autoNumber, formCall, typedIds, typedWhileShown, oldForms: new Map(oldForms)
   };
   return () => {
+    restoreTrace();
     formValues = old.values;
     itemStatus = old.status;
     view360 = old.view360;
@@ -722,6 +744,9 @@ function rememberCall(): () => void {
     formCall = old.formCall;
     typedIds = old.typedIds;
     typedWhileShown = old.typedWhileShown;
+    oldForms = old.oldForms;
+    // Someone else has called since.
+    if (isOccupied() && formCall !== calls.id) startNewCaller();
     renderForm();
     syncForm();
   };
@@ -733,6 +758,7 @@ function resetCall(nextCustomer: V360Snapshot | null = null) {
   contactsView.nextCustomer();
   formValues = {};
   itemStatus = {};
+  oldForms = new Map();
   view360 = nextCustomer;
   filledTypes = new Set();
   manualStatus = {};
@@ -743,6 +769,7 @@ function resetCall(nextCustomer: V360Snapshot | null = null) {
   copiedForms = {};
   countedVets = {};
   countedSms = new Set();
+  vetTrace.reset();
   callingNumber = '';
   autoNumber = '';
   fillCaller();
@@ -750,6 +777,54 @@ function resetCall(nextCustomer: V360Snapshot | null = null) {
   syncForm();
   glowCaller();
   return restore;
+}
+
+/** The work so far is an earlier caller's from now on. Empty forms get the number of the caller on the line. */
+function startNewCaller() {
+  for (const t of types) {
+    if (oldForms.has(t.id)) continue;
+    if (!hasWork(t)) {
+      vetTrace.drop(t.id);
+      continue;
+    }
+    const it = callerField(t);
+    if (it) (formValues[t.id] ??= {})[it.id] ??= callingNumber;
+    oldForms.set(t.id, { customer: view360, attempt: callAttempt });
+  }
+  view360 = null;
+  filledTypes = new Set();
+  callAttempt = 1;
+  setCallingNumber(calls.number);
+  autoNumber = calls.number;
+  formCall = calls.id;
+}
+
+/** Empties forms of an earlier caller and gives them to the one on the line, whose own forms stay as they are. */
+function clearOldForms(ids: string[]) {
+  for (const id of ids) {
+    oldForms.delete(id);
+    vetTrace.drop(id);
+    for (const part of [formValues, itemStatus, manualStatus, activeDiyState, activeOutcomeState, fillingOrders, copiedForms]) delete part[id];
+    filledTypes.delete(id);
+  }
+  countedVets = Object.fromEntries(Object.entries(countedVets).filter(([, v]) => !ids.includes(v.typeId)));
+  if (types.some(t => t.contacts && ids.includes(t.id))) contactsView.nextCustomer();
+  renderForm();
+  syncForm();
+}
+
+/** Clear in the message about a new caller. */
+function clearEarlierCaller() {
+  if (oldForms.size === 0 || !isOccupied()) return clearCall();
+  stopAutoClear();
+  countUse('clear');
+  const uncount = countCleared([...oldForms.keys()], 'clearedNewCall');
+  const restore = rememberCall();
+  clearOldForms([...oldForms.keys()]);
+  messages.show({
+    key: 'cleared', text: 'Cleared the earlier caller', ms: 6000,
+    actions: [{ label: 'Undo', run: () => { countUndo('newCall'); uncount(); restore(); } }]
+  });
 }
 
 const padsToClear = (): string[] => (clearCallpadOnClear && smartCallPadInstance ? smartCallPadInstance.getPads().filter(pad => pad.trim()) : []);
@@ -766,6 +841,8 @@ function clearCall() {
     // A second press must not take the Undo away.
     if (!messages.isShowing('cleared')) messages.show({ text: 'Nothing to clear', ms: 2000 });
   } else {
+    countUse('clear');
+    const uncount = countCleared(types.map(t => t.id), 'cleared');
     const restore = resetCall();
     if (pads.length) smartCallPadInstance.setPads(['']);
     messages.show({
@@ -773,6 +850,8 @@ function clearCall() {
       actions: [{
         label: 'Undo',
         run: () => {
+          countUndo('clear');
+          uncount();
           restore();
           // What was written since is kept as well.
           if (pads.length) smartCallPadInstance.setPads([...pads, ...smartCallPadInstance.getPads().filter(pad => pad.trim())]);
@@ -1079,11 +1158,16 @@ async function pickDecline(id: string) {
   }
 }
 
-btnDecline.onclick = () => (declineState === 'open' ? closeDecline(true) : openDecline());
+/** The agent closes the reasons without picking one. */
+function dismissDecline(refocus = false) {
+  if (declineState === 'open') countEvent('declineCancel');
+  closeDecline(refocus);
+}
+btnDecline.onclick = () => (declineState === 'open' ? dismissDecline(true) : openDecline());
 declineScrim.onclick = e => {
   const tile = e.target.closest('[data-reason]');
   if (tile) pickDecline(tile.dataset.reason);
-  else if (!declinePanel.contains(e.target)) closeDecline(true);
+  else if (!declinePanel.contains(e.target)) dismissDecline(true);
 };
 /** The tile closest to being above or below the one at `index`. A row is six wide, see `tileSpans`. */
 function tileInRow(index: number, by: 1 | -1) {
@@ -1109,7 +1193,7 @@ declinePanel.addEventListener('keydown', e => {
   const tiles = [...declinePanel.querySelectorAll('button')];
   const at = tiles.indexOf(document.activeElement);
   const next = { ArrowRight: tiles[at + 1], ArrowLeft: tiles[at - 1], ArrowDown: tileInRow(at, 1), ArrowUp: tileInRow(at, -1) };
-  if (e.key === 'Escape') closeDecline(true);
+  if (e.key === 'Escape') dismissDecline(true);
   else if (/^[1-9]$/.test(e.key) && tiles[Number(e.key) - 1]) pickDecline(tiles[Number(e.key) - 1].dataset.reason);
   else if (e.key in next) next[e.key]?.focus();
   else return;
@@ -1117,10 +1201,10 @@ declinePanel.addEventListener('keydown', e => {
   e.stopPropagation();
 });
 document.addEventListener('focusin', e => {
-  if (!declineScrim.contains(e.target) && !btnDecline.contains(e.target)) closeDecline();
+  if (!declineScrim.contains(e.target) && !btnDecline.contains(e.target)) dismissDecline();
 });
 document.addEventListener('pointerdown', e => {
-  if (!declineScrim.contains(e.target) && !btnDecline.contains(e.target)) closeDecline();
+  if (!declineScrim.contains(e.target) && !btnDecline.contains(e.target)) dismissDecline();
 });
 
 function getGroupStatus(grpItems, st) {
@@ -1183,8 +1267,10 @@ function findItem(id): VettingField | undefined {
 }
 
 /** The customer's View 360 answer for a field, unless the field is about someone else. */
-function refFor(it) {
-  return it?.v360 && !it.v360PasteOnly && isVettingItem(it) ? resolveRef(view360?.refs, it.v360) : null;
+function refFor(it, typeId = activeTypeId) {
+  const old = oldForms.get(typeId);
+  const customer = old ? old.customer : view360;
+  return it?.v360 && !it.v360PasteOnly && isVettingItem(it) ? resolveRef(customer?.refs, it.v360) : null;
 }
 
 /** View 360 shows that this question cannot be used for the customer, so an answer to it proves nothing. */
@@ -1194,7 +1280,7 @@ function isUnvettable(it): boolean {
 
 /** The required name, ID number and year of birth of one type, with their values in View 360. */
 const detailsFor = (t: VettingType) => t.required.flatMap(it => {
-  const value = isPrimaryItem(it) ? refFor(it)?.values[0] : undefined;
+  const value = isPrimaryItem(it) ? refFor(it, t.id)?.values[0] : undefined;
   return value ? [{ it, value }] : [];
 });
 
@@ -1213,9 +1299,10 @@ function fillType(t: VettingType, overwrite: boolean): string[] {
     values[it.id] = value;
     if (!order.includes(it.id)) order.push(it.id);
     filled.push(it.id);
+    vetTrace.fill(t.id, it.id, 'from360');
   }
   for (const it of [...t.required, ...(t.optional || [])]) {
-    const ref = refFor(it);
+    const ref = refFor(it, t.id);
     if (!ref || manualStatus[t.id]?.[it.id]) continue;
     if (verdict(it.v360, String(values[it.id] ?? ''), ref, true) === 'failed') status[it.id] = 'failed';
   }
@@ -1225,7 +1312,7 @@ function fillType(t: VettingType, overwrite: boolean): string[] {
 /** Fills the open type the first time it is seen, so a field the agent empties stays empty. */
 function fillFromView360() {
   const t = curType();
-  if (t && view360 && !filledTypes.has(t.id)) keepingSendUndo(() => fillType(t, false));
+  if (t && view360 && !oldForms.has(t.id) && !filledTypes.has(t.id)) keepingSendUndo(() => fillType(t, false));
 }
 
 /* ==========================================================================
@@ -1234,13 +1321,17 @@ function fillFromView360() {
 const callerField = (t: VettingType | null | undefined): VettingField | undefined =>
   t && [...(t.required || []), ...(t.optional || [])].find(it => it.caller);
 
-/** Puts the calling number in every type. */
+/** Puts the calling number in every type of the caller on the line. A copied note stays copied. */
 function setCallingNumber(value: string) {
   callingNumber = value;
   for (const t of types) {
     const it = callerField(t);
-    if (it) (formValues[t.id] ??= {})[it.id] = value;
+    if (!it || oldForms.has(t.id)) continue;
+    const isCopied = copiedForms[t.id] === formSignature(t);
+    (formValues[t.id] ??= {})[it.id] = value;
+    if (isCopied) copiedForms[t.id] = formSignature(t);
   }
+  if (oldForms.has(activeTypeId)) return;
   const it = callerField(curType());
   const input = it && mainForm.querySelector<HTMLInputElement>(`#inp_${it.id}`);
   if (input && input.value !== value) {
@@ -1252,7 +1343,7 @@ function setCallingNumber(value: string) {
 /** Carries an edit of the calling number over to the other types. */
 function shareCallingNumber() {
   const it = callerField(curType());
-  if (!it) return;
+  if (!it || oldForms.has(activeTypeId)) return;
   const value = String(curValues()[it.id] ?? '');
   if (value !== callingNumber) setCallingNumber(value);
 }
@@ -1266,7 +1357,7 @@ function fillCaller() {
 
 function glowCaller() {
   const it = callerField(curType());
-  if (it && callingNumber && callingNumber === autoNumber) glowFields([it.id]);
+  if (it && !oldForms.has(activeTypeId) && callingNumber && callingNumber === autoNumber) glowFields([it.id]);
 }
 
 /** Whether a type holds anything besides the calling number. `own` leaves out what View 360 filled. */
@@ -1283,8 +1374,8 @@ function hasWork(t: VettingType, own = false): boolean {
   });
 }
 const anyWork = () => types.some(t => hasWork(t));
-/** A lone number that was filled in and not touched may be replaced by the next caller's. */
-const isOccupied = () => anyWork() || (callingNumber !== '' && callingNumber !== autoNumber);
+/** Whether there is anything of the caller on the line. A lone number that was filled in and not touched may be replaced by the next caller's. */
+const isOccupied = () => types.some(t => !oldForms.has(t.id) && hasWork(t)) || (callingNumber !== '' && callingNumber !== autoNumber);
 
 /* ==========================================================================
    My stats
@@ -1292,8 +1383,15 @@ const isOccupied = () => anyWork() || (callingNumber !== '' && callingNumber !==
 /** Features counted in My stats. */
 const FEATURES = {
   paste: 'Paste buttons', copy: 'Copy note', quick: 'Quick notes', link: 'Send from 360', decline: 'Decline', diy: 'DIY buttons',
-  callpad: 'Callpad', sms: 'SMS templates', book: 'Contacts', keys: 'Shortcuts', notepad: 'Notes', edit: 'Edit vetting items', interactions: 'Interactions'
+  callpad: 'Callpad', sms: 'SMS templates', book: 'Contacts', keys: 'Shortcuts', notepad: 'Notes', edit: 'Edit vetting items', interactions: 'Interactions',
+  clear: 'Clear'
 };
+/**
+ * Versions of the screen, so that vets before and after a change can be compared. Add one, and never change an old one,
+ * when the layout, the order, a label or a default of the vetting form or its buttons changes.
+ */
+const UI_CHANGES = { 1: 'Counting by type starts. Copy is the widest button' };
+const UI_VERSION = String(Math.max(...Object.keys(UI_CHANGES).map(Number)));
 
 /** Names for what is counted. Only ids from the default settings are ever saved, as the user's own may say anything. */
 function statNames(): StatNames {
@@ -1302,8 +1400,18 @@ function statNames(): StatNames {
   const names = pairs => Object.fromEntries(pairs);
   const guides = quickNotes.groups.flatMap(g => g.guides);
   const linked = new Set(all.flatMap(t => (t.diyActions ?? []).map(d => d.smsId)));
+  const vet = names(all.map(t => [t.id, all.some(x => x !== t && base(x.name) === base(t.name)) ? t.shortName ?? t.name : base(t.name)]));
+  const field = names(all.flatMap(t => {
+    const items = tracedItems(t);
+    return items.map(it => {
+      const label = labelMain(it.label);
+      const isRepeated = items.some(x => x !== it && labelMain(x.label) === label);
+      return [`${t.id}.${it.id}`, `${vet[t.id]}: ${label}${isRepeated ? ` (${it.id})` : ''}`];
+    });
+  }));
   return {
-    vet: names(all.map(t => [t.id, all.some(x => x !== t && base(x.name) === base(t.name)) ? t.shortName ?? t.name : base(t.name)])),
+    vet, field,
+    ui: names(Object.keys(UI_CHANGES).map(n => [n, n])),
     note: names(quickNotes.notes.map(n => [n.id, n.name])),
     diy: { ...names(sms.filter(s => linked.has(s.id)).map(s => [s.id, base(s.title)])), ...names(guides.map(g => [g.sms, g.title])) },
     result: { all: 'All vets' },
@@ -1328,21 +1436,68 @@ function count(counts: Count[], request = false): string {
     return '';
   }
 }
-const countUse = (id: keyof typeof FEATURES) => { count([{ group: 'feature', id, action: 'used' }]); };
+const countUse = (id: keyof typeof FEATURES) => {
+  // A copy is what comes before, and a shortcut key is counted before what it does.
+  if (id !== 'copy' && id !== 'keys') noteNext(NEXT_BY_USE[id] ?? 'other');
+  count([{ group: 'feature', id, action: 'used' }]);
+};
+const countEvent = (id: 'autoClear' | 'declineCancel') => { count([{ group: 'event', id, action: 'happened' }]); };
+const countUndo = (id: 'clear' | 'newCall' | 'send' | 'paste') => { count([{ group: 'undo', id, action: 'used' }]); };
+
+/** The fields that are counted. The reasons in Decline are counted by themselves. */
+const tracedItems = (t: VettingType): VettingField[] => [...t.required, ...(t.optional || [])].filter(it => !(it.compactChip && it.itemType === 'policy'));
+/** How the forms on the screen were filled. In memory only, and only ids. */
+const vetTrace = new VetTrace();
+/** Tracing may never get in the way of a vetting. */
+function trace(what: () => void) {
+  try {
+    what();
+  } catch (err) {
+    logger.captureError('stats', err, { action: 'trace' });
+  }
+}
+/** The agent gave an answer in the open form. */
+function traceAnswer(id: string, how: How) {
+  trace(() => {
+    if (findItem(id)?.caller && callingNumber !== '' && callingNumber === autoNumber) vetTrace.fill(activeTypeId, id, 'from360');
+    vetTrace.touch(activeTypeId, id, how);
+  });
+}
+
+const NEXT_MS = 60_000;
+const NEXT_BY_USE: Partial<Record<keyof typeof FEATURES, string>> = { diy: 'sms', sms: 'sms', quick: 'note', clear: 'clear' };
+/** The vet that was copied last, until the first thing the agent does after it. */
+let lastCopied: { typeId: string; at: number } | null = null;
+function noteNext(action: string) {
+  if (!lastCopied) return;
+  const { typeId, at } = lastCopied;
+  lastCopied = null;
+  count([{ group: 'next', id: typeId, action: Date.now() - at > NEXT_MS ? 'none' : action }]);
+}
+
+/** Counts forms with the agent's work that are cleared and were never copied. Returns a function that takes it back, for Undo. */
+function countCleared(typeIds: string[], action: 'cleared' | 'clearedNewCall'): () => void {
+  const lost = types.filter(t => typeIds.includes(t.id) && !t.contacts && copiedForms[t.id] === undefined && hasWork(t, true));
+  const counts: Count[] = lost.map(t => ({ group: 'trace', id: t.id, action }));
+  if (counts.length === 0) return () => {};
+  const date = count(counts);
+  return () => trace(() => statsBook?.replace(date, counts, []));
+}
 const countDiy = (id: string) => { count([{ group: 'diy', id, action: 'sent' }], true); };
 
 /** Vets that were counted since Clear, with how they ended. In memory only. */
-let countedVets: Record<string, { typeId: string; date: string; end: Count[] }> = {};
+let countedVets: Record<string, { typeId: string; date: string; end: Count[]; effort: string; isRecopied: boolean }> = {};
 /** The self-service SMS counted for those vets. */
 let countedSms = new Set<string>();
 
 /** Counts a vet once until it is cleared. When it is copied again and ended differently, only its last end counts. */
-function countVet(t: VettingType, code: string) {
+function countVet(t: VettingType, code: string, isChanged: boolean) {
   try {
     if (!statsBook) return;
     const end: Count[] = [];
     if (!t.contacts) {
       const { kind } = noteResult(t, noteInput(t));
+      end.push({ group: 'end', id: t.id, action: kind || 'unfinished' });
       if (kind) end.push({ group: 'result', id: 'all', action: kind });
       const reason = declinedBy(t, curStatus());
       if (reason) end.push({ group: 'decline', id: reason.id, action: 'declined' });
@@ -1352,12 +1507,40 @@ function countVet(t: VettingType, code: string) {
     if (before) {
       if (JSON.stringify(before.end) !== JSON.stringify(end)) statsBook.replace(before.date, before.end, end);
       before.end = end;
+      if (isChanged && !t.contacts && !before.isRecopied) {
+        before.isRecopied = true;
+        statsBook.replace(before.date, [], [{ group: 'trace', id: t.id, action: 'recopied' }, { group: 'effort', id: before.effort, action: 'recopied' }]);
+      }
     } else {
-      countedVets[key] = { typeId: t.id, date: count([{ group: 'vet', id: t.id, action: 'copied' }, ...end], true), end };
+      const { counts, effort } = t.contacts ? { counts: [], effort: '' } : vetTrace.finish(t.id, copiedFields(t));
+      if (!t.contacts) counts.push({ group: 'ui', id: UI_VERSION, action: 'vets' });
+      const date = count([{ group: 'vet', id: t.id, action: 'copied' }, ...end, ...counts], true);
+      countedVets[key] = { typeId: t.id, date, end, effort, isRecopied: false };
+      if (!t.contacts) {
+        noteNext('other');
+        lastCopied = { typeId: t.id, at: Date.now() };
+      }
     }
   } catch (err) {
     logger.captureError('stats', err, { action: 'countVet' });
   }
+}
+
+/** Which fields have an answer, and which failed. */
+function copiedFields(t: VettingType) {
+  const values = formValues[t.id] ?? {};
+  const items = tracedItems(t);
+  const isFilled = (it: VettingField) => {
+    const value = String(values[it.id] ?? '').trim();
+    return value !== '' && value !== it.defaultValue?.trim();
+  };
+  const caller = callerField(t);
+  if (caller && !oldForms.has(t.id) && isFilled(caller) && callingNumber === autoNumber) vetTrace.fill(t.id, caller.id, 'from360');
+  return {
+    shown: items.map(it => it.id),
+    filled: new Set(items.filter(isFilled).map(it => it.id)),
+    failed: new Set(items.filter(it => itemStatus[t.id]?.[it.id] === 'failed').map(it => it.id))
+  };
 }
 
 const statsView = document.getElementById('statsView');
@@ -1379,7 +1562,7 @@ function initStats() {
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     },
-    onCleared: () => { countedVets = {}; countedSms = new Set(); }
+    onCleared: () => { countedVets = {}; countedSms = new Set(); lastCopied = null; }
   });
   document.getElementById('menuItemStats').onclick = () => {
     closeMenu();
@@ -1395,15 +1578,18 @@ function formSignature(t: VettingType): string {
   const kept = (o = {}) => Object.entries(o).filter(([, v]) => v).sort(([a], [b]) => a < b ? -1 : 1);
   return JSON.stringify([kept(formValues[t.id]), kept(itemStatus[t.id]), activeDiyState[t.id] ?? [], activeOutcomeState[t.id] ?? '']);
 }
-const markCopied = (t: VettingType, code = '') => {
-  copiedForms[t.id] = formSignature(t);
-  countVet(t, code);
+/** `isPrompted`: copied again by Mark Done, which is not a mistake in the first copy. */
+const markCopied = (t: VettingType, code = '', isPrompted = false) => {
+  const form = formSignature(t);
+  const isChanged = copiedForms[t.id] !== undefined && copiedForms[t.id] !== form;
+  copiedForms[t.id] = form;
+  countVet(t, code, isChanged && !isPrompted);
   updateCallerLine();
 };
 
 /** Full ID numbers in the form that belong to the customer in View 360, not to someone else. */
 function idsInForm(): string[] {
-  return types.flatMap(t => [...t.required, ...(t.optional || [])].flatMap(it => {
+  return types.filter(t => !oldForms.has(t.id)).flatMap(t => [...t.required, ...(t.optional || [])].flatMap(it => {
     const value = String(formValues[t.id]?.[it.id] ?? '').trim();
     return it.v360 === 'idNumber' && !it.v360PasteOnly && lengthState(it, value) === 'ok' ? [value] : [];
   }));
@@ -1424,11 +1610,23 @@ function numberForCustomer(idNumber: string): string {
   return same && formCall === calls.id ? callerNumber(callingNumber) : '';
 }
 
-const isNewCall = () => isOccupied() && formCall !== calls.id;
+const isNewCall = () => oldForms.size > 0;
+
+/** What View 360 filled in is not the agent's work, so on its own it is nothing to copy. */
+const needsCopy = (t: VettingType) => hasWork(t, true) && copiedForms[t.id] !== formSignature(t);
 
 /** Says that someone else is calling while the last customer is still in the form. Changes nothing by itself. */
 function updateCallerLine() {
   checkSendUndo();
+  // The agent emptied it by hand, so it is free for the caller on the line.
+  const emptied = types.filter(t => oldForms.has(t.id) && !hasWork(t));
+  if (emptied.length > 0) {
+    for (const t of emptied) {
+      oldForms.delete(t.id);
+      vetTrace.drop(t.id);
+    }
+    setCallingNumber(callingNumber);
+  }
   if (!isOccupied()) formCall = calls.id;
   const ids = idsInForm().join();
   if (ids !== typedIds) {
@@ -1438,16 +1636,24 @@ function updateCallerLine() {
   // A customer who gives a wrong ID number is not a new customer: View 360 has to move on as well.
   const movedOn = !!view360 || shownId !== typedWhileShown;
   const who = isNewCall() ? 'New caller'
-    : !calls.number && isOccupied() && movedOn && isOtherCustomer(shownId) ? 'New customer in 360' : '';
+    : !calls.number && isOccupied() && movedOn && isOtherCustomer(shownId) ? 'New customer' : '';
   if (!who) {
     messages.clear('caller');
     return;
   }
-  const left = types.filter(t => hasWork(t, t.id !== activeTypeId) && copiedForms[t.id] !== formSignature(t)).map(t => t.name);
-  const names = left.length > 2 ? `${left[0]} and ${left.length - 1} more` : left.join(' and ');
+  const left = types.filter(t => (!isNewCall() || oldForms.has(t.id)) && needsCopy(t));
+  // Short, so that it stays on one row next to its buttons. A long name gives way to its short one.
+  const namesOf = (some: VettingType[]) => {
+    const names = some.map(t => t.name.length > 16 && t.shortName ? t.shortName : t.name);
+    return names.length > 2 ? `${names[0]} and ${names.length - 1} more` : names.join(' and ');
+  };
+  const copiedBefore = (t: VettingType) => copiedForms[t.id] !== undefined;
+  const missing = namesOf(left.filter(t => !copiedBefore(t)));
+  const changed = namesOf(left.filter(copiedBefore));
   messages.show({
-    key: 'caller', reason: `${who} ${isNewCall() ? calls.id : shownId}`, ms: 0, behind: true, tone: 'warn', text: names ? `${who}, ${names} not copied` : who,
-    actions: [{ label: 'Clear', run: clearCall }]
+    key: 'caller', reason: `${who} ${isNewCall() ? calls.id : shownId}`, ms: 0, behind: true, tone: 'warn', 
+    text: [missing && `Last ${missing} not copied`, changed && `${missing ? 'recopy' : 'Recopy last'} ${changed}`].filter(Boolean).join(', ') || who,
+    actions: [{ label: 'Clear', run: clearEarlierCaller }]
   });
 }
 
@@ -1456,14 +1662,26 @@ function onCaller(tab: number, number: string, call: string) {
   const before = calls.id;
   const wasGone = !calls.number;
   if (calls.report(tab, number, call)) {
-    if (!isOccupied()) {
-      disarmPaste();
-      fillCaller();
-      syncForm();
-      glowCaller();
-    } else if (typedByHand && formCall === before) {
+    const isDone = !types.some(needsCopy) && types.some(t => hasWork(t) && copiedForms[t.id] !== undefined);
+    if (typedByHand && formCall === before) {
       // The agent typed this number before it was reported, so it is the same call.
       formCall = calls.id;
+    } else if (isDone) {
+      stopAutoClear();
+      disarmPaste();
+      noteNext('none');
+      const restore = resetCall();
+      messages.show({
+        key: 'cleared', text: 'Cleared for the new caller', ms: 10000,
+        actions: [{ label: 'Undo', run: () => { countUndo('newCall'); restore(); } }]
+      });
+    } else {
+      disarmPaste();
+      noteNext('none');
+      startNewCaller();
+      syncAllGuides();
+      syncForm();
+      glowCaller();
     }
   } else if (wasGone && calls.number && !callingNumber && !isOccupied()) {
     // The same call is back, and the form was cleared in between.
@@ -1565,6 +1783,7 @@ function fillSaid(input): boolean {
   if (!hint) return false;
   stopAutoClear();
   disarmPaste();
+  traceAnswer(it.id, 'said');
   setFieldValue(input, it.id, hint);
   glowFields([it.id]);
   return true;
@@ -1585,6 +1804,14 @@ function updateView360Mark(it, row) {
   const box = row.querySelector('.material-field');
   const input = row.querySelector('.mat-input');
   if (!mark || !box || !input) return;
+  if (it.caller) {
+    const isOld = oldForms.has(activeTypeId) && input.value !== '';
+    mark.textContent = isOld ? 'Previous caller' : '';
+    mark.title = isOld ? 'This form belongs to the caller before. Clear it, or open an empty type, for the number of the caller on the line.' : '';
+    mark.className = 'v360-mark unsure';
+    box.classList.toggle('old-number', isOld);
+    return;
+  }
   const ref = isPrimaryItem(it) ? null : refFor(it);
   const typed = String(curValues()[it.id] ?? '').trim();
   const blocked = ref?.available === false;
@@ -1668,6 +1895,7 @@ function undoSend(tab: number): boolean {
   sendUndo = null;
   stopAutoClear();
   disarmPaste();
+  countUndo('send');
   restore();
   return true;
 }
@@ -1676,7 +1904,7 @@ function undoSend(tab: number): boolean {
 function receiveCustomer(snapshot: V360Snapshot, tab: number) {
   checkSendUndo();
   // Sending the same customer twice in a row is one Send, so Undo still goes back to before the first.
-  const restore = sendUndo && view360?.msisdn === snapshot.msisdn ? sendUndo.restore : rememberCall();
+  let restore = sendUndo && view360?.msisdn === snapshot.msisdn ? sendUndo.restore : rememberCall();
   sendUndo = null;
   stopAutoClear();
   disarmPaste();
@@ -1684,7 +1912,12 @@ function receiveCustomer(snapshot: V360Snapshot, tab: number) {
   const isNew = isNewCall() || isOtherCustomer(idNumber);
   // An Undo from before would bring the last customer back over this one.
   messages.endPassing();
-  if (isNew) resetCall();
+  if (isNew) {
+    const uncount = countCleared(types.map(t => t.id), 'clearedNewCall');
+    const putBack = restore;
+    restore = () => { uncount(); putBack(); };
+    resetCall();
+  }
   view360 = snapshot;
   shownId = idNumber;
   filledTypes = new Set();
@@ -1774,7 +2007,7 @@ function renderCallbackPanelHtml(t, st) {
     return `<div class="saka-callback-panel primary-failed" title="Personal details failed. Stop vetting. Advise customer to visit Retail Centre / Care Desk with original ID. Do not probe further account details."><span class="saka-callback-body"><b class="saka-hl">Personal failed.</b> Stop. Refer to <strong>Retail/Care Desk</strong> with ID.</span></div>`;
   }
 
-  const isAttempt2 = callAttempt === 2;
+  const isAttempt2 = attemptIn(t.id) === 2;
   const bodyText = isAttempt2
     ? `<b class="saka-hl">Failed again.</b> No callback. Refer to <strong>Retail/Care Desk</strong> with ID.`
     : `Confirm <strong>account details</strong>, then call back.`;
@@ -1799,7 +2032,7 @@ function renderCallbackPanelOnly() {
   const btnAttempt = document.getElementById('btnToggleAttempt');
   if (btnAttempt) {
     btnAttempt.onclick = () => {
-      callAttempt = callAttempt === 1 ? 2 : 1;
+      setAttempt(attemptIn(activeTypeId) === 1 ? 2 : 1);
       renderCallbackPanelOnly();
       syncForm();
     };
@@ -2315,7 +2548,7 @@ function createRowHtml(it, kind, _idx) {
           </label>
           <div class="field-top-meta">
             <span class="paste-ask"></span>
-            ${isVetted ? '<button type="button" class="said-btn" tabindex="-1"></button><span class="v360-mark"></span>' : ''}
+            ${isVetted ? '<button type="button" class="said-btn" tabindex="-1"></button><span class="v360-mark"></span>' : it.caller ? '<span class="v360-mark"></span>' : ''}
             ${it.len > 0 ? `<span class="field-counter" id="cnt_${it.id}"></span>` : ''}
           </div>
           ${it.multiline
@@ -2512,6 +2745,7 @@ async function smartPasteField(input) {
     const confirmed = armedPaste?.id === id && armedPaste.raw === raw;
     if (problem && !confirmed) {
       armPaste(id, raw, problem);
+      count([{ group: 'field', id: `${activeTypeId}.${id}`, action: 'blocked' }]);
       return false;
     }
     countUse('paste');
@@ -2519,12 +2753,16 @@ async function smartPasteField(input) {
     stopAutoClear();
     const typeId = activeTypeId;
     const old = { value: input.value, status: curStatus()[id] ?? null, manual: manualStatus[typeId]?.[id] };
+    const restoreTrace = vetTrace.rememberField(typeId, id);
+    traceAnswer(id, 'pasted');
     setFieldValue(input, id, text);
     input.focus();
     if (problem) {
       showBanner(`Pasted anyway into ${parseLabel(item.label).main}`, 'Undo', () => {
         const field = mainForm.querySelector(`#inp_${id}`);
         if (activeTypeId !== typeId || !field) return;
+        countUndo('paste');
+        restoreTrace();
         setFieldValue(field, id, old.value);
         curStatus()[id] = old.status;
         if (old.manual) markManual(id);
@@ -2582,7 +2820,7 @@ function bindFormEvents() {
         e.preventDefault();
         input.value = normalized;
         curValues()[id] = normalized;
-        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' }));
       }
     });
 
@@ -2593,13 +2831,18 @@ function bindFormEvents() {
       if (val.length === 0 && !hasStatus) {
         box.classList.remove('expanded');
       }
-      if (input.isConnected) applyAutoStatus(id, true, false);
+      if (input.isConnected) {
+        applyAutoStatus(id, true, false);
+        if (val.trim() && lengthState(findItem(id) ?? {}, val) !== 'short') vetTrace.settle(activeTypeId, id);
+      }
       updateRowGuide(id);
     });
 
-    input.addEventListener('input', () => {
+    input.addEventListener('input', (e: Event) => {
       stopAutoClear();
       disarmPaste();
+      noteNext('edit');
+      traceAnswer(id, e.inputType === 'insertFromPaste' || e.inputType === 'insertFromDrop' ? 'pasted' : 'typed');
       const it = findItem(id);
       if (it?.phone) keepPhoneDigits(input);
       curValues()[id] = input.value;
@@ -2668,6 +2911,7 @@ function bindFormEvents() {
       stopAutoClear();
       const id = btn.dataset.policyFlag;
       if (!id) return;
+      vetTrace.begin(activeTypeId);
       const cur = curStatus()[id];
       const newStatus = cur === 'failed' ? null : 'failed';
       curStatus()[id] = newStatus;
@@ -2692,6 +2936,7 @@ function bindFormEvents() {
       stopAutoClear();
       const id = btn.dataset.actionId;
       if (!id) return;
+      vetTrace.begin(activeTypeId);
       const cur = curStatus()[id];
       const newStatus = cur === 'passed' ? null : 'passed';
       curStatus()[id] = newStatus;
@@ -2716,6 +2961,7 @@ function bindFormEvents() {
       stopAutoClear();
       const id = btn.dataset.id;
       markManual(id);
+      vetTrace.begin(activeTypeId);
       const cur = curStatus()[id];
 
       const newStatus = cur === 'failed' ? null : 'failed';
@@ -2752,7 +2998,7 @@ function bindFormEvents() {
   const btnAttempt = document.getElementById('btnToggleAttempt');
   if (btnAttempt) {
     btnAttempt.onclick = () => {
-      callAttempt = callAttempt === 1 ? 2 : 1;
+      setAttempt(attemptIn(activeTypeId) === 1 ? 2 : 1);
       renderCallbackPanelOnly();
       syncForm();
     };
@@ -2850,7 +3096,7 @@ async function doCopy(byDecline = false) {
           syncForm();
           const updatedText = buildCopyText(t);
           if (await writeToClipboard(updatedText)) {
-            markCopied(t);
+            markCopied(t, '', true);
             showCopied();
           } else showToast('Could not copy. Press Copy to try again.', null, null, 5000, 'danger');
         },
@@ -2951,12 +3197,13 @@ async function doPasteWholeVetting(clipText = null) {
 
   const v = curValues();
   const st = curStatus();
+  for (const id of Object.keys(parsed.values)) vetTrace.fill(activeTypeId, id, 'fromnote');
   Object.assign(v, parsed.values);
   Object.assign(st, parsed.status);
   Object.keys(parsed.status).forEach(markManual);
   if (parsed.diy) activeDiyState[activeTypeId] = parsed.diy;
   if (parsed.outcome) activeOutcomeState[activeTypeId] = parsed.outcome;
-  if (parsed.attempt) callAttempt = parsed.attempt;
+  if (parsed.attempt) setAttempt(parsed.attempt);
 
   renderForm();
   syncForm();
@@ -3036,6 +3283,11 @@ function initTypeSelect() {
     value: activeTypeId,
     placeholder: 'Vetting type... (Ctrl+K)',
     onChange: (val) => {
+      const from = curType();
+      if (from && from.id !== val) {
+        noteNext('switch');
+        if (!oldForms.has(from.id) && needsCopy(from)) count([{ group: 'switch', id: from.id, action: val }]);
+      }
       switchToType(val);
     },
     onCreate: (opt) => {
@@ -5529,7 +5781,7 @@ function renderSettingsView() {
           }
 
           formValues = {};
-          callingNumber = autoNumber = '';
+          callingNumber = autoNumber = ''; oldForms.clear();
           itemStatus = {};
 
           saveTypes();
@@ -5609,7 +5861,7 @@ function renderSettingsView() {
       types = defaultVettingTypes();
       activeTypeId = types[0].id;
       formValues = {};
-      callingNumber = autoNumber = '';
+      callingNumber = autoNumber = ''; oldForms.clear();
       itemStatus = {};
       saveTypes();
       settingsView.style.display = 'none';

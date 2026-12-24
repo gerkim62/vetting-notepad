@@ -162,7 +162,8 @@ export function resolveRef(refs: V360Refs | null | undefined, key: string | null
   if (found.length === 0) return null;
   return {
     values: found.flatMap(r => r.values),
-    complete: found.length === keys.length && found.every(r => r.complete),
+    // An alternative that is not on screen does not hold back a fail. If it shows up later and matches, the fail goes.
+    complete: found.every(r => r.complete),
     available: found.some(r => r.available === true) ? true : found.every(r => r.available === false) ? false : null,
   };
 }

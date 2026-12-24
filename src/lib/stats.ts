@@ -1,9 +1,14 @@
 /**
- * Counts of what is copied and which features are used. Only a date, an hour, an item, an action and a number are kept,
- * where an item is an id from the default settings. Names, numbers and anything typed never get here: whatever the
- * settings do not know is counted as `OWN`.
+ * Counts of what is copied, how forms are filled and which features are used. Only a date, an hour, an item, an action
+ * and a number are kept, where an item is an id from the default settings and an action is one from `ACTIONS`. Names,
+ * numbers and anything typed never get here: an item that the settings do not know is counted as `OWN`, and an unknown
+ * action is not counted. Hours are only kept for requests as a whole, never with a type or a result.
  */
-export type StatGroup = 'vet' | 'note' | 'diy' | 'result' | 'decline' | 'feature';
+type NamedGroup = 'vet' | 'note' | 'diy' | 'result' | 'decline' | 'feature';
+/** Counted by vetting type. */
+type TypeGroup = 'end' | 'time' | 'trace' | 'next' | 'switch';
+type FixedGroup = 'effort' | 'undo' | 'event';
+export type StatGroup = NamedGroup | TypeGroup | FixedGroup | 'field' | 'ui';
 export interface Count { group: StatGroup; id: string; action: string }
 export interface Day {
   /** `group/id/action` and how often. */
@@ -13,13 +18,51 @@ export interface Day {
 }
 /** By date, as 2026-12-23. */
 export type Stats = Record<string, Day>;
-export type StatNames = Record<StatGroup, Record<string, string>>;
+/** `field` has ids like `type.field`. `ui` has the versions of the screen. */
+export type StatNames = Record<NamedGroup, Record<string, string>> & Partial<Record<'field' | 'ui', Record<string, string>>>;
 
 export const OWN = 'own';
 export const KEEP_DAYS = 90;
 const GROUPS: Record<StatGroup, string> = {
-  vet: 'Vet', note: 'Note', diy: 'DIY', result: 'Vet result', decline: 'Decline reason', feature: 'Feature'
+  vet: 'Vet', note: 'Note', diy: 'DIY', result: 'Vet result', decline: 'Decline reason', feature: 'Feature',
+  end: 'Result by type', time: 'Time to first copy (includes talking)', trace: 'Vets by type', field: 'Field', next: 'First action after copy',
+  switch: 'Type switched before copying', effort: 'Fields typed', undo: 'Undo', event: 'Event', ui: 'Screen version'
 };
+const ENDS = { passed: 'Passed', failed: 'Failed', declined: 'Declined' };
+/** Everything that may be saved as an action, with its name. A switch has the id of the other type instead. */
+const ACTIONS: Record<Exclude<StatGroup, 'switch'>, Record<string, string>> = {
+  vet: { copied: 'Copied' }, note: { copied: 'Copied' }, diy: { sent: 'Sent', educated: 'Educated' },
+  result: ENDS, decline: { declined: 'Declined' }, feature: { used: 'Used' },
+  end: { ...ENDS, unfinished: 'Unfinished' },
+  time: { under1: 'Under 1 min', '1to2': '1-2 min', '2to4': '2-4 min', '4to10': '4-10 min', over10: 'Over 10 min (may be left open)' },
+  trace: { vets: 'Vets', recopied: 'Copied again after a change', cleared: 'Cleared without copying', clearedNewCall: 'Cleared without copying (new customer)' },
+  field: {
+    from360: 'From 360', pasted: 'Pasted', typed: 'Typed', said: 'Customer said', fromnote: 'From a pasted note',
+    changed: 'Changed before first copy', failed: 'Failed', early: 'Answered before a field above', blocked: 'Paste refused'
+  },
+  next: { sms: 'SMS', note: 'Quick note', switch: 'Other type', edit: 'Edit', clear: 'Clear', other: 'Something else', none: 'None or not seen' },
+  effort: { vets: 'Vets', recopied: 'Copied again after a change' },
+  undo: { used: 'Used' }, event: { happened: 'Happened' }, ui: { vets: 'Vets' }
+};
+const FIXED: Record<FixedGroup, Record<string, string>> = {
+  effort: { typed0: 'None', typed1to2: '1-2 fields', typed3up: '3 or more fields' },
+  undo: { clear: 'Clear', newCall: 'Cleared for a new caller', send: 'Send from 360', paste: 'Pasted anyway' },
+  event: { autoClear: 'Cleared by the countdown', declineCancel: 'Decline opened, no reason picked' }
+};
+const TYPE_GROUPS = new Set<StatGroup>(['end', 'time', 'trace', 'next', 'switch']);
+
+/** The known ids of a group, with their names. */
+function namesOf(names: StatNames, group: StatGroup): Record<string, string> {
+  if (TYPE_GROUPS.has(group)) return names.vet;
+  const all: Partial<Record<StatGroup, Record<string, string>>> = { ...names, ...FIXED };
+  return all[group] ?? {};
+}
+const known = (list: Record<string, string>, id: string): string => (Object.hasOwn(list, id) ? id : OWN);
+/** The name of an action, or nothing when it may not be saved or shown. */
+function actionName(names: StatNames, group: StatGroup, action: string): string | undefined {
+  if (group === 'switch') return `To ${names.vet[known(names.vet, action)] ?? OWN_NAMES.vet}`;
+  return Object.hasOwn(ACTIONS[group], action) ? ACTIONS[group][action] : undefined;
+}
 
 const isGroup = (x: unknown): x is StatGroup => typeof x === 'string' && x in GROUPS;
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -75,8 +118,11 @@ export class StatsBook {
 
   private change(changes: Change[]): void {
     const isFirst = this.waiting.length === 0;
-    this.waiting.push(...changes.map(c => ({ ...c, id: Object.hasOwn(this.names[c.group], c.id) ? c.id : OWN })));
-    if (isFirst && changes.length) void this.update(stats => this.apply(stats)).catch(err => this.storage.onError?.(err));
+    const allowed = changes.filter(c => actionName(this.names, c.group, c.action) !== undefined).map(c => ({
+      ...c, id: known(namesOf(this.names, c.group), c.id), action: c.group === 'switch' ? known(this.names.vet, c.action) : c.action
+    }));
+    this.waiting.push(...allowed);
+    if (isFirst && allowed.length) void this.update(stats => this.apply(stats)).catch(err => this.storage.onError?.(err));
   }
 
   private apply(stats: Stats): void {
@@ -132,11 +178,46 @@ export interface Summary {
   busiest?: { hour: number; weekday?: number };
 }
 
-interface Row { date: string; group: StatGroup; name: string; action: string; count: number }
+/** `outOf` is how many times it could have happened, when that is known. */
+interface Row { date: string; group: StatGroup; name: string; action: string; count: number; outOf?: number }
+
+export interface FieldStats { name: string; counts: Record<string, number> }
+/** One vetting type over a period. The counts are by action. */
+export interface TypeStats {
+  name: string;
+  vets: number;
+  end: Record<string, number>;
+  time: Record<string, number>;
+  trace: Record<string, number>;
+  next: Record<string, number>;
+  fields: FieldStats[];
+}
 
 const OWN_NAMES: Record<StatGroup, string> = {
-  vet: 'Your own type', note: 'Your own note', diy: 'Your own SMS', result: 'All vets', decline: 'Your own reason', feature: 'Other'
+  vet: 'Your own type', note: 'Your own note', diy: 'Your own SMS', result: 'All vets', decline: 'Your own reason', feature: 'Other',
+  end: 'Your own type', time: 'Your own type', trace: 'Your own type', next: 'Your own type', switch: 'Your own type',
+  field: 'Your own field', effort: 'Other', undo: 'Other', event: 'Other', ui: 'Other'
 };
+
+const SOURCES = ['from360', 'pasted', 'typed', 'said', 'fromnote'];
+/** The actions in `group` that add up to how many times `action` could have happened, or nothing when that is not known. */
+function outOfActions(group: StatGroup, action: string): string[] | undefined {
+  if (group === 'end' || group === 'time' || group === 'next') return Object.keys(ACTIONS[group]);
+  if (group === 'effort' && action === 'recopied') return ['vets'];
+  if (group === 'trace' && action === 'recopied') return ['vets'];
+  if (group === 'trace' && action.startsWith('cleared')) return ['vets', 'cleared', 'clearedNewCall'];
+  if (group === 'field' && action === 'changed') return SOURCES;
+  if (group === 'field' && action === 'early') return ['pasted', 'typed', 'said'];
+  return undefined;
+}
+function outOf(counts: Record<string, number>, group: StatGroup, id: string, action: string): number | undefined {
+  const add = (key: string, actions: string[]) => actions.reduce((n, a) => n + (counts[`${key}/${a}`] ?? 0), 0);
+  // A type may have several fields of the agent's own, which are counted as one.
+  if (group === 'field' && id === OWN) return undefined;
+  if (group === 'field' && (action === 'failed' || SOURCES.includes(action))) return counts[`trace/${id.split('.')[0]}/vets`];
+  const actions = outOfActions(group, action);
+  return actions && add(`${group}/${id}`, actions);
+}
 
 /** The days of a period of `days` that ends today, newest first. */
 const datesOf = (stats: Stats, days: number, now: Date): string[] =>
@@ -149,10 +230,14 @@ function rowsOf(stats: Stats, names: StatNames, days: number, now: Date): Row[] 
     for (const [key, count] of Object.entries(stats[date]?.counts ?? {})) {
       const [group, id = '', action = ''] = key.split('/');
       if (!isGroup(group)) continue;
-      const name = names[group][id] ?? OWN_NAMES[group];
+      if (actionName(names, group, action) === undefined) continue;
+      const list = namesOf(names, group);
+      const name = (Object.hasOwn(list, id) ? list[id] : undefined) ?? OWN_NAMES[group];
       const same = JSON.stringify([group, name, action]);
       const row = rows.get(same) ?? { date, group, name, action, count: 0 };
       row.count += count;
+      const most = outOf(stats[date]?.counts ?? {}, group, id, action);
+      if (most !== undefined) row.outOf = (row.outOf ?? 0) + most;
       rows.set(same, row);
     }
     const order = Object.keys(GROUPS);
@@ -181,6 +266,38 @@ function busiestOf(stats: Stats, dates: string[], hours: Ranked[]): Summary['bus
   // "Mostly on Mondays" needs another day to compare with, and no other day that is as busy.
   const clear = seen.size > 1 && weekdays.filter(n => n === most).length === 1;
   return { hour: Number(top.name), weekday: clear ? weekdays.indexOf(most) : undefined };
+}
+
+/** What is known about each vetting type, the most used first. Only days since this is counted have any. */
+export function typesOf(stats: Stats, names: StatNames, days: number, now: Date): TypeStats[] {
+  const types = new Map<string, TypeStats>();
+  const fields = new Map<string, FieldStats>();
+  for (const date of datesOf(stats, days, now)) {
+    for (const [key, count] of Object.entries(stats[date]?.counts ?? {})) {
+      const [group, id = '', action = ''] = key.split('/');
+      if (!isGroup(group) || actionName(names, group, action) === undefined) continue;
+      const isField = group === 'field';
+      if (!isField && group !== 'end' && group !== 'time' && group !== 'trace' && group !== 'next') continue;
+      const typeId = isField ? id.split('.')[0] ?? '' : id;
+      if (isField && !names.field?.[id]) continue;
+      const type = types.get(typeId) ?? { name: names.vet[typeId] ?? OWN_NAMES.vet, vets: 0, end: {}, time: {}, trace: {}, next: {}, fields: [] };
+      types.set(typeId, type);
+      let into: Record<string, number>;
+      if (isField) {
+        const field = fields.get(id) ?? { name: (names.field?.[id] ?? '').slice(type.name.length + 2), counts: {} };
+        if (!fields.has(id)) type.fields.push(field);
+        fields.set(id, field);
+        into = field.counts;
+      } else into = type[group];
+      into[action] = (into[action] ?? 0) + count;
+    }
+  }
+  const order = Object.keys(names.field ?? {}).map(id => fields.get(id));
+  for (const type of types.values()) {
+    type.vets = type.trace.vets ?? 0;
+    type.fields.sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  }
+  return [...types.values()].sort((a, b) => b.vets - a.vets);
 }
 
 export function summarize(stats: Stats, names: StatNames, days: number, now: Date): Summary {
@@ -218,7 +335,12 @@ function cell(text: string | number): string {
 }
 
 export function toCsv(stats: Stats, names: StatNames, days: number, now: Date): string {
+  /** The version of the screen on a day. A day with two of them says nothing about either. */
+  const versionOn = (date: string): string => {
+    const seen = Object.keys(stats[date]?.counts ?? {}).filter(key => key.startsWith('ui/')).map(key => key.split('/')[1] ?? '');
+    return seen.length > 1 ? 'mixed' : seen[0] ?? '';
+  };
   const rows = rowsOf(stats, names, days, now).map(r =>
-    [r.date, GROUPS[r.group], r.name, r.action.charAt(0).toUpperCase() + r.action.slice(1), r.count]);
-  return [['date', 'group', 'item', 'action', 'count'], ...rows].map(row => row.map(cell).join(',')).join('\r\n');
+    [r.date, GROUPS[r.group], r.name, actionName(names, r.group, r.action) ?? '', r.count, r.outOf ?? '', versionOn(r.date)]);
+  return [['date', 'group', 'item', 'action', 'count', 'out_of', 'ui'], ...rows].map(row => row.map(cell).join(',')).join('\r\n');
 }

@@ -106,7 +106,8 @@ describe('automatic pass and fail', () => {
     expect(check(key, '2019-03-05')).toBe('passed');
     expect(check(key, 'April 2019')).toBe('failed');
     expect(check(key, '2019')).toBeNull();
-    expect(check(key, 'April 2019', true, { loading: true })).toBeNull();
+    expect(check(key, 'April 2019', true, { loading: true })).toBe('failed');
+    expect(check(key, 'March 2019', true, { loading: true })).toBe('passed');
   });
 
   it('decides nothing without a View 360 value', () => {

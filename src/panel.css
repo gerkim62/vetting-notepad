@@ -459,6 +459,9 @@ input, select, textarea { font: inherit; color: inherit; border: 0; background: 
 .item-row:is(:hover, :focus-within) .said-btn { visibility: visible; }
 .said-btn:hover { background: var(--saf-emerald); color: var(--bg-panel); }
 .v360-mark.unsure { color: var(--color-warn); font-weight: 600; }
+/* The number of an earlier caller, not of the one on the line. */
+.old-number .mat-input { color: var(--color-warn); }
+.old-number .field-counter { display: none; }
 .mat-input::placeholder {
   color: var(--text-dim);
   opacity: .8;
@@ -1203,10 +1206,10 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
 }
 .btn-action:hover { background: var(--bg-hover); }
 
+/* Copy ends nearly every vetting, so it gets the room. Clear and Decline are only as wide as their words. */
 .middle-action-wrap {
   position: relative;
-  flex: 1;
-  min-width: 0;
+  flex: 0 0 64px;
   height: 28px;
   perspective: 500px;
 }
@@ -1234,8 +1237,13 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
 
 .btn-clear, .btn-paste {
   position: relative;
+  padding: 0;
   white-space: nowrap;
 }
+.btn-clear { background: transparent; border-color: transparent; color: var(--text-muted); }
+.btn-clear:hover { color: var(--text-main); }
+/* The seconds need the icon's place. */
+.btn-clear.countdown-active svg { display: none; }
 .btn-clear.idle:not(.cleared-success, .countdown-active) { background: transparent; color: var(--text-dim); cursor: default; }
 .btn-clear.countdown-active {
   background: var(--color-warn);
@@ -1284,10 +1292,12 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
 
 /* Decline: a reason in two clicks, over the dimmed form */
 .btn-decline {
-  flex: 1.2;
+  flex: 0 0 64px;
   min-width: 0;
   background: transparent;
+  color: var(--text-muted);
 }
+.btn-decline:hover { color: var(--text-main); }
 .btn-decline[hidden] { display: none; }
 .btn-decline span {
   overflow: hidden;
@@ -1295,7 +1305,11 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
   white-space: nowrap;
 }
 .btn-decline[aria-expanded="true"]:not(.on) { background: var(--tile); }
+/* The reason that was picked is longer than "Decline". */
 .btn-decline.on {
+  flex: 0 1 auto;
+  min-width: 64px;
+  max-width: 110px;
   color: var(--color-danger);
   border-color: var(--color-danger);
 }
@@ -1434,8 +1448,10 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
 @keyframes msg-time { to { transform: scaleX(0); } }
 .msg-line[data-tone="warn"] .msg-text { color: var(--color-warn); }
 .msg-line[data-tone="danger"] .msg-text { color: var(--color-danger); }
-.msg-line.stays { background: color-mix(in srgb, var(--color-warn) 14%, var(--bg-panel)); }
-.stays .msg-act { color: var(--color-warn); }
+.stays .msg-body { text-wrap: balance; }
+.msg-line.stays { gap: 2px; background: color-mix(in srgb, var(--color-warn) 14%, var(--bg-panel)); }
+.stays .msg-act { padding: 0 6px; color: var(--color-warn); }
+.stays .msg-close { width: 22px; }
 
 /* ==========================================================================
    Settings & Edit Sub-views
@@ -4223,7 +4239,7 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
   border-radius: var(--r);
 }
 .ct-tiles b { max-width: 100%; font-size: 12.5px; font-weight: 600; }
-.ct-rows { display: grid; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border-line); }
+.ct-rows { display: grid; grid-template-columns: minmax(0, 1fr); margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border-line); }
 .ct-rows.only { border: 0; padding-top: 0; }
 .ct-rows button {
   display: flex;
@@ -4262,13 +4278,25 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
 .ct-dock {
   flex: none;
   display: grid;
+  /* Never wider than the window, however long the name is. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   padding: 14px var(--g);
   border-top: 1px solid var(--border-line);
   background: var(--bg-panel-alt);
 }
 .ct-who { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 20px; }
-.ct-who b { flex: 1; font-size: 15px; }
+.contacts-view .ct-who b {
+  flex: 1;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 15px;
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 /* The cross itself ends at the shared right edge. */
 .ct-who button { flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin: -4px -6px -4px 0; border-radius: var(--r); }
 .contacts-view .ct-who button { color: var(--text-muted); }
@@ -4346,7 +4374,7 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
 .st section { margin-top: 18px; }
 .st h3 { margin-bottom: 7px; font-size: 12px; font-weight: 500; }
 .st h4 { margin: 8px 0 3px; color: var(--text-muted); font-size: 11.5px; font-weight: 500; }
-.st-period { display: grid; grid-template-columns: repeat(3, 1fr); overflow: hidden; border: 1px solid var(--border-line); border-radius: 8px; }
+.st-period { display: grid; grid-template-columns: repeat(4, 1fr); overflow: hidden; border: 1px solid var(--border-line); border-radius: 8px; }
 .st-period button { height: 30px; color: var(--text-muted); font-weight: 500; }
 .st-period button + button { border-left: 1px solid var(--border-line); }
 .st-period button:hover { background: var(--bg-hover); }
@@ -4370,6 +4398,17 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
 .st th { padding-bottom: 4px; color: var(--text-muted); font-size: 11.5px; font-weight: 500; text-align: right; }
 .st td { height: 25px; border-top: 1px solid var(--border-line); font-variant-numeric: tabular-nums; text-align: right; }
 .st :is(th, td):first-child { text-align: left; }
+.st-type { border-top: 1px solid var(--border-line); }
+.st-type summary { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; cursor: pointer; }
+.st-type summary::before { content: '›'; color: var(--text-muted); transition: rotate 0.12s; }
+.st-type[open] summary::before { rotate: 90deg; }
+.st-type summary span { flex: 1; min-width: 0; }
+.st-type b { font-weight: 500; font-variant-numeric: tabular-nums; }
+.st-type dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 10px; margin: 0 0 8px; }
+.st-type dt, .st-field span { color: var(--text-muted); }
+.st-type dd { margin: 0; }
+.st-field { padding: 4px 0; line-height: 1.4; }
+.st-field span { display: block; }
 .st-say { min-height: 16px; margin-bottom: 8px; color: var(--text-muted); }
 .st-hours { display: grid; height: 72px; border-bottom: 1px solid var(--border-line); }
 .st-hours button { display: flex; align-items: flex-end; height: 100%; padding: 0 1px; }

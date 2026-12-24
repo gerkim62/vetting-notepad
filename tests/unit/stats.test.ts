@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { StatsBook, dateOf, readStats, summarize, toCsv, type StatNames, type Stats } from '../../src/lib/stats.js';
+import { StatsBook, dateOf, readStats, summarize, toCsv, typesOf, type StatNames, type Stats } from '../../src/lib/stats.js';
 import { StatsView } from '../../src/lib/stats-view.js';
 
 const names: StatNames = {
   vet: { swap: 'SIM Swap', key: 'Start Key' }, note: { sr: 'SR raised' }, diy: { rev: '456 Reversal', puk: 'Send PUK' },
-  result: { all: 'All vets' }, decline: { aon: 'AON <30d' }, feature: { copy: 'Copy note', quick: 'Quick notes' }
+  result: { all: 'All vets' }, decline: { aon: 'AON <30d' }, feature: { copy: 'Copy note', quick: 'Quick notes' },
+  field: { 'swap.name': 'SIM Swap: Full Names', 'swap.id': 'SIM Swap: ID Number' }, ui: { 1: '1', 2: '2' }
 };
 const vet = (id = 'swap') => ({ group: 'vet' as const, id, action: 'copied' });
 const ended = (action: string) => ({ group: 'result' as const, id: 'all', action });
@@ -101,13 +102,64 @@ describe('CSV', () => {
   it('has one row per day and item, for the period only', () => {
     const stats = { '2026-12-23': day({ 'feature/copy/used': 2, 'vet/swap/copied': 31 }), '2026-12-22': day({ 'diy/rev/educated': 1 }), '2026-12-01': day({ 'vet/swap/copied': 9 }) };
     expect(toCsv(stats, names, 7, now).split('\r\n')).toEqual([
-      'date,group,item,action,count', '2026-12-23,Vet,SIM Swap,Copied,31', '2026-12-23,Feature,Copy note,Used,2', '2026-12-22,DIY,456 Reversal,Educated,1']);
+      'date,group,item,action,count,out_of,ui', '2026-12-23,Vet,SIM Swap,Copied,31,,', '2026-12-23,Feature,Copy note,Used,2,,', '2026-12-22,DIY,456 Reversal,Educated,1,,']);
   });
   it('escapes commas and quotes, and stops formulas', () => {
     const odd = { a: 'Swap, "new"', b: '=1+1', c: '+x', d: '-x', e: '@x' };
     const counts = Object.fromEntries(Object.keys(odd).map((id, i) => [`vet/${id}/copied`, 9 - i]));
     const lines = toCsv({ '2026-12-23': day(counts) }, { ...names, vet: odd }, 1, now).split('\r\n').slice(1);
-    expect(lines.map(l => l.slice('2026-12-23,Vet,'.length, -',Copied,9'.length))).toEqual(['"Swap, ""new"""', "'=1+1", "'+x", "'-x", "'@x"]);
+    expect(lines.map(l => l.slice('2026-12-23,Vet,'.length, -',Copied,9,,'.length))).toEqual(['"Swap, ""new"""', "'=1+1", "'+x", "'-x", "'@x"]);
+  });
+});
+
+describe('by type', () => {
+  const traced = {
+    'vet/swap/copied': 40, 'trace/swap/vets': 40, 'trace/swap/cleared': 8, 'trace/swap/clearedNewCall': 2, 'trace/swap/recopied': 4,
+    'end/swap/passed': 30, 'end/swap/failed': 10, 'time/swap/2to4': 20, 'time/swap/under1': 10, 'next/swap/sms': 12, 'next/swap/none': 20,
+    'field/swap.id/typed': 10, 'field/swap.id/from360': 25, 'field/swap.id/fromnote': 3, 'field/swap.id/changed': 5, 'field/swap.id/early': 2,
+    'field/swap.id/failed': 6, 'field/swap.id/blocked': 7, 'field/own/typed': 60, 'effort/typed0/vets': 40, 'effort/typed0/recopied': 4,
+    'switch/swap/key': 3, 'ui/1/vets': 40
+  };
+  const row = (csv: string, start: string) => csv.split('\r\n').find(l => l.startsWith(`2026-12-23,${start}`))?.slice(`2026-12-23,${start}`.length);
+  it('gives every count the number it is out of, so no share is above 100%', () => {
+    const csv = toCsv({ '2026-12-23': day(traced) }, names, 1, now);
+    expect(row(csv, 'Field,SIM Swap: ID Number,Typed')).toBe(',10,40,1');
+    expect(row(csv, 'Field,SIM Swap: ID Number,Failed')).toBe(',6,40,1');
+    expect(row(csv, 'Field,SIM Swap: ID Number,Changed before first copy')).toBe(',5,38,1');
+    expect(row(csv, 'Field,SIM Swap: ID Number,Answered before a field above')).toBe(',2,10,1');
+    expect(row(csv, 'Field,SIM Swap: ID Number,Paste refused')).toBe(',7,,1');
+    expect(row(csv, 'Field,Your own field,Typed')).toBe(',60,,1');
+    expect(row(csv, 'Vets by type,SIM Swap,Cleared without copying')).toBe(',8,50,1');
+    expect(row(csv, 'Vets by type,SIM Swap,Copied again after a change')).toBe(',4,40,1');
+    expect(row(csv, 'Time to first copy (includes talking),SIM Swap,2-4 min')).toBe(',20,30,1');
+    expect(row(csv, 'First action after copy,SIM Swap,SMS')).toBe(',12,32,1');
+    expect(row(csv, 'Type switched before copying,SIM Swap,To Start Key')).toBe(',3,,1');
+    for (const line of csv.split('\r\n').slice(1)) {
+      const [count, most] = line.split(',').slice(-3).map(Number);
+      if (most) expect(count).toBeLessThanOrEqual(most);
+    }
+  });
+  it('never credits a day with two versions of the screen to one of them', () => {
+    const csv = toCsv({ '2026-12-23': day({ 'vet/swap/copied': 3, 'ui/1/vets': 1, 'ui/2/vets': 2 }), '2026-12-22': day({ 'vet/swap/copied': 3 }) }, names, 7, now);
+    expect(csv).toContain('2026-12-23,Vet,SIM Swap,Copied,3,,mixed');
+    expect(csv).toContain('2026-12-22,Vet,SIM Swap,Copied,3,,');
+  });
+  it('never saves or shows an action or a field it does not know', async () => {
+    const odd = 'JANE 0712000000';
+    book.add([{ group: 'field', id: 'swap.name', action: odd }, { group: 'field', id: `swap.${odd}`, action: 'typed' }, { group: 'switch', id: 'swap', action: odd }]);
+    await book.read();
+    expect(saved).toEqual({ '2026-12-23': day({ 'field/own/typed': 1, 'switch/swap/own': 1 }) });
+    expect(toCsv({ '2026-12-23': day({ [`vet/swap/${odd}`]: 1, 'field/swap.name/constructor': 1 }) }, names, 1, now)).toBe('date,group,item,action,count,out_of,ui');
+  });
+  it('adds up the days of a type', () => {
+    const [swap] = typesOf({ '2026-12-23': day(traced), '2026-12-22': day({ 'trace/swap/vets': 2, 'field/swap.name/from360': 2, 'field/swap.id/typed': 1 }) }, names, 7, now);
+    expect(swap).toMatchObject({ name: 'SIM Swap', vets: 42, end: { passed: 30, failed: 10 } });
+    expect(swap!.fields.map(f => [f.name, f.counts.typed])).toEqual([['Full Names', undefined], ['ID Number', 11]]);
+  });
+  it('stays small after 90 busy days', () => {
+    const counts = Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`field/startkey.sk_mpesa_txn${i}/fromnote`, 55]));
+    const size = JSON.stringify(Object.fromEntries(Array.from({ length: 90 }, (_, i) => [dateOf(daysAgo(i)), day(counts)]))).length;
+    expect(size).toBeLessThan(2_000_000);
   });
 });
 
@@ -136,7 +188,18 @@ describe('page', () => {
     bar.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
     expect(root.querySelector('.st-say')!.textContent).toBe('Busiest at 10am');
     press('Today'); press('Export raw');
-    expect(files).toEqual([['date,group,item,action,count\r\n2026-12-23,Vet,SIM Swap,Copied,1\r\n2026-12-23,Vet result,All vets,Passed,1', 'my-stats-today.csv']]);
+    expect(files).toEqual([['date,group,item,action,count,out_of,ui\r\n2026-12-23,Vet,SIM Swap,Copied,1,,\r\n2026-12-23,Vet result,All vets,Passed,1,,', 'my-stats-today.csv']]);
+  });
+  it('says that types are not measured yet, and then shows what is known about them', async () => {
+    book.add([vet(), ended('passed')], true);
+    await view.open();
+    expect(root.textContent).toContain('Not measured yet.');
+    book.add([{ group: 'trace', id: 'swap', action: 'vets' }, { group: 'time', id: 'swap', action: '2to4' }, { group: 'field', id: 'swap.name', action: 'from360' }]);
+    await view.open();
+    const type = root.querySelector('.st-type')!;
+    expect(type.hasAttribute('open')).toBe(false);
+    expect(type.textContent).toContain('mostly 2-4 min: 1 of 1, includes talking');
+    expect(type.querySelector('.st-field')!.textContent).toBe('Full Namesfrom 360 1');
   });
   it('clears only on a second click within 4 seconds', async () => {
     book.add([vet()], true);
