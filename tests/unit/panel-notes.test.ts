@@ -83,7 +83,7 @@ describe('the Notes page', () => {
     expect([box().value, el('.nb-list').hidden, el('#notesView').style.display]).toEqual(['Shift handover', true, 'flex']);
     el('#btnBackNotes').click();
     key(document.body, 'k', { ctrlKey: true });
-    expect(el('#typeSelectMount, .top-nav .c-select').classList.contains('open')).toBe(true);
+    expect([el('#typeSheet').classList.contains('open'), document.activeElement === el('#typeSheet input')]).toEqual([true, true]);
     el('#quickBook').click();
   });
 

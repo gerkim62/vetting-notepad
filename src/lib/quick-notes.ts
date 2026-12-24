@@ -190,8 +190,8 @@ export class QuickNotes {
       this.close();
       e.preventDefault();
       e.stopImmediatePropagation();
-    } else if (e.altKey && e.shiftKey && /^Key/.test(e.code)) {
-      // The shortcut opens another screen.
+    } else if ((e.altKey && e.shiftKey && /^Key/.test(e.code)) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')) {
+      // The shortcut opens another screen, or the vetting types.
       this.close();
     } else if (e.ctrlKey && e.key === 'Enter') {
       e.preventDefault();

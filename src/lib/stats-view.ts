@@ -21,7 +21,7 @@ const top = (counts: Record<string, number>): string | undefined => Object.entri
 const TIMES: Record<string, string> = { under1: 'under 1 min', '1to2': '1-2 min', '2to4': '2-4 min', '4to10': '4-10 min', over10: 'over 10 min, may be left open' };
 const NEXT: Record<string, string> = { sms: 'an SMS', note: 'a quick note', switch: 'another type', edit: 'an edit', clear: 'Clear', other: 'something else' };
 const FIELD: [string, string][] = [
-  ['from360', 'from 360'], ['pasted', 'pasted'], ['typed', 'typed'], ['said', 'customer said'], ['fromnote', 'from a note'],
+  ['from360', 'from 360'], ['pasted', 'pasted'], ['typed', 'typed'], ['said', 'customer said'], ['fromnote', 'from a note'], ['carried', 'from another type'],
   ['changed', 'changed'], ['failed', 'failed'], ['early', 'answered early'], ['blocked', 'paste refused']
 ];
 const requests = (n: number): string => `${number(n)} ${n === 1 ? 'request' : 'requests'}`;

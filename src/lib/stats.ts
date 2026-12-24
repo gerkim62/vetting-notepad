@@ -37,7 +37,7 @@ const ACTIONS: Record<Exclude<StatGroup, 'switch'>, Record<string, string>> = {
   time: { under1: 'Under 1 min', '1to2': '1-2 min', '2to4': '2-4 min', '4to10': '4-10 min', over10: 'Over 10 min (may be left open)' },
   trace: { vets: 'Vets', recopied: 'Copied again after a change', cleared: 'Cleared without copying', clearedNewCall: 'Cleared without copying (new customer)' },
   field: {
-    from360: 'From 360', pasted: 'Pasted', typed: 'Typed', said: 'Customer said', fromnote: 'From a pasted note',
+    from360: 'From 360', pasted: 'Pasted', typed: 'Typed', said: 'Customer said', fromnote: 'From a pasted note', carried: 'From another type',
     changed: 'Changed before first copy', failed: 'Failed', early: 'Answered before a field above', blocked: 'Paste refused'
   },
   next: { sms: 'SMS', note: 'Quick note', switch: 'Other type', edit: 'Edit', clear: 'Clear', other: 'Something else', none: 'None or not seen' },
@@ -199,7 +199,7 @@ const OWN_NAMES: Record<StatGroup, string> = {
   field: 'Your own field', effort: 'Other', undo: 'Other', event: 'Other', ui: 'Other'
 };
 
-const SOURCES = ['from360', 'pasted', 'typed', 'said', 'fromnote'];
+const SOURCES = ['from360', 'pasted', 'typed', 'said', 'fromnote', 'carried'];
 /** The actions in `group` that add up to how many times `action` could have happened, or nothing when that is not known. */
 function outOfActions(group: StatGroup, action: string): string[] | undefined {
   if (group === 'end' || group === 'time' || group === 'next') return Object.keys(ACTIONS[group]);

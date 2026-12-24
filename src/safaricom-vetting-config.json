@@ -8,6 +8,64 @@
     "autoClear": 0
   },
   "typeOrderSince": 22,
+  "typeMenu": {
+    "tabs": ["swap", "startkey"],
+    "groups": [
+      [
+        {"id": "swap", "name": "SIM Swap", "words": "replace replacement lost stolen damaged new simcard"},
+        {"id": "startkey", "name": "Start Key", "words": "forgot reset"}
+      ],
+      [
+        {"id": "reversal", "name": "M-PESA Reversal", "words": "reverse refund return wrong number sent money transaction mistake"},
+        {"id": "paybill_reversal", "name": "Paybill Reversal", "words": "reverse refund return wrong account money business"},
+        {"id": "airtime_reversal", "name": "Airtime Reversal", "words": "reverse refund return wrong number credit bought"},
+        {"id": "agent_reversal", "name": "Agent Reversal", "words": "reverse refund return wrong withdraw withdrawal deposit"}
+      ],
+      [
+        {"id": "pin_unlock", "name": "PIN Unlock", "words": "blocked wrong unblock"},
+        {"id": "puk", "name": "PUK", "words": "blocked locked sim simcard code"},
+        {"id": "till_puk", "name": "Till PUK", "words": "blocked locked merchant shop"},
+        {"id": "till_puk_aggregated", "name": "Till PUK (aggr.)", "words": "blocked locked shop aggregator"}
+      ],
+      [
+        {"id": "mpesa_suspend", "name": "M-PESA Suspend", "words": "freeze stop block lost stolen"},
+        {"id": "mpesa_unsuspend", "name": "Unsuspend", "words": "unfreeze activate restore unblock"},
+        {"id": "bar_self", "name": "Barring (owner)", "words": "block stop lost stolen own self"},
+        {"id": "bar_thirdparty", "name": "Barring (3rd party)", "words": "block stop lost stolen third someone else behalf other"},
+        {"id": "unbar", "name": "Unbarring", "words": "unblock restore activate open found"},
+        {"id": "sim_upgrade", "name": "SIM Upgrade", "words": "4g 5g esim new"}
+      ],
+      [
+        {"id": "till_notif_replacement", "name": "Till SIM Swap", "words": "merchant shop replace replacement"},
+        {"id": "pooled", "name": "Pooled Number"},
+        {"id": "agent_personal", "name": "Agent (own line)"},
+        {"id": "general", "name": "General Enquiry", "words": "question inquiry ask help info other"}
+      ]
+    ],
+    "same": {
+      "about": [
+        ["sw_msisdn", "sk_msisdn", "pol_msisdn", "pinu_msisdn", "puk_msisdn", "bar_msisdn", "mps_msisdn", "mpu_msisdn", "unb_msisdn"],
+        ["sw_idnum", "sk_idnum", "pol_idnum", "pinu_idnum", "upg_idnum", "puk_idnum", "bar_idnum", "mps_idnum", "mpu_idnum", "unb_idnum"]
+      ],
+      "answers": [
+        ["sw_name", "sk_name", "pol_name", "pinu_name", "upg_name", "puk_name", "bar_name", "mps_name", "mpu_name", "unb_name"],
+        ["sw_yob", "sk_yob", "pinu_yob", "upg_yob", "puk_yob", "bar_yob", "mps_yob", "mpu_yob", "unb_yob"],
+        ["sw_airtime_bal", "sk_airtime_bal", "mpu_airtime_bal", "unb_airtime_bal"],
+        ["sw_mpesa_bal", "sk_mpesa_bal", "mpu_mpesa_bal", "unb_mpesa_bal"],
+        ["sw_fuliza_limit", "sk_fuliza_limit", "mpu_fuliza_limit", "unb_fuliza_limit"],
+        ["sw_mshwari_limit", "sk_mshwari_limit", "mpu_mshwari_limit", "unb_mshwari_limit"],
+        ["sw_kcb_limit", "sk_kcb_limit", "mpu_kcb_limit", "unb_kcb_limit"],
+        ["sw_fdn1", "sk_fdn1", "mpu_fdn1", "unb_fdn1"],
+        ["sw_fdn2", "sk_fdn2", "mpu_fdn2", "unb_fdn2"],
+        ["sw_regdate", "sk_regdate", "mpu_regdate", "unb_regdate"],
+        ["sw_mpesa_txn1", "sk_mpesa_txn1", "mpu_self_txn1", "unb_mpesa_txn1"],
+        ["sw_mpesa_txn2", "sk_mpesa_txn2", "mpu_self_txn2", "unb_mpesa_txn2"],
+        ["sw_bundle", "sk_bundle", "mpu_bundle", "unb_bundle"],
+        ["sw_bundle_plan", "sk_bundle_plan", "mpu_bundle_plan", "unb_bundle_plan"],
+        ["sw_storo", "sk_storo", "mpu_storo", "unb_storo"]
+      ]
+    }
+  },
   "types": [
     {
       "id": "swap",

@@ -28,13 +28,8 @@ const show = (idNumber: string) => report({ type: V360_SHOWN, idNumber });
 const JANE = '01234567', ANN = '7654321';
 const ann = () => snap({ msisdn: '722222222', middle: 'ANN', id: ANN });
 function openType(name: string) {
-  document.querySelector<HTMLElement>('#typeSelectMount .cs-control, #typeSelectMount input')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-  const search = document.querySelector<HTMLInputElement>('#typeSelectMount input')!;
-  search.focus(); search.click();
-  search.value = name;
-  search.dispatchEvent(new Event('input', { bubbles: true }));
-  const option = [...document.querySelectorAll<HTMLElement>('#typeSelectMount [role="option"]')].find(o => o.textContent!.trim().startsWith(name))!;
-  for (const e of ['pointerdown', 'mousedown', 'mouseup', 'click']) option.dispatchEvent(new MouseEvent(e, { bubbles: true, cancelable: true }));
+  document.querySelector<HTMLElement>('.type-more')!.click();
+  [...document.querySelectorAll<HTMLElement>('#typeSheet [role="option"]')].find(o => o.title.startsWith(name))!.click();
 }
 const input = (id: string) => document.querySelector<HTMLInputElement>(`#inp_${id}`)!;
 const box = (id: string) => input(id).closest('.material-field')!;
@@ -1301,5 +1296,134 @@ describe('quick notes in the panel', () => {
     await wait();
     expect(JSON.stringify([set.mock.calls, { ...localStorage }])).not.toMatch(/0700000001|12345678/);
     set.mockRestore();
+  });
+});
+
+describe('switching to another type', () => {
+  const START = 'M-PESA Start Key';
+  const el = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
+  const field = () => el<HTMLInputElement>('#typeSheet input');
+  const isOpen = () => el('#typeSheet').classList.contains('open');
+  const type = (text: string) => { field().value = text; field().dispatchEvent(new Event('input', { bubbles: true })); };
+  const key = (k: string) => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+  const shown = () => [el('#typeTitle').textContent, ...[...document.querySelectorAll('#typeBar button')].map(b => `${b.textContent}${b.matches('.on, [aria-pressed="true"]') ? '*' : ''}`)];
+  const copy = async () => {
+    let note = '';
+    setClipboard('', x => { note = x; });
+    el('#btnCopy').click();
+    await vi.waitFor(() => expect(note).not.toBe(''));
+    return note;
+  };
+  beforeAll(() => vi.waitFor(() => expect(el('#quickNotes').hidden).toBe(true)));
+  beforeEach(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    if (!input('sw_name')) openType('SIM Swap');
+    el('#btnClear').click();
+    call('711111111');
+    el('#btnClear').click();
+  });
+
+  it('keeps the bar the same and says the full name of every type above the form', () => {
+    expect(shown()).toEqual(['SIM Swap', 'SIM Swap*', 'Start Key', 'More']);
+    el('#typeBar button:nth-child(2)').click();
+    expect(shown()).toEqual(['M-PESA Start Key / Forgotten PIN', 'SIM Swap', 'Start Key*', 'More']);
+    openType('PUK Retrieval');
+    expect(shown()).toEqual(['PUK Retrieval', 'SIM Swap', 'Start Key', 'More*']);
+  });
+
+  it('opens with the cursor in the search, picks the best match with Enter and goes to the first empty field', () => {
+    el('.type-more').click();
+    expect([isOpen(), document.activeElement === field()]).toEqual([true, true]);
+    type('blocked sim');
+    const before = document.querySelectorAll('#typeSheet [role="option"]').length;
+    expect(el('#typeSheet .hit').textContent).toBe('PUK');
+    expect(document.querySelectorAll('#typeSheet [role="option"]')).toHaveLength(before);
+    key('Enter');
+    expect([isOpen(), el('#typeTitle').textContent, document.activeElement === input('puk_msisdn')]).toEqual([false, 'PUK Retrieval', true]);
+  });
+
+  it('never makes a type from a search, moves with the arrows, and Esc goes back to More', () => {
+    el('.type-more').click();
+    type('zzz');
+    key('Enter');
+    expect([isOpen(), el('.type-none').textContent, el('#typeTitle').textContent]).toEqual([true, 'No match', 'SIM Swap']);
+    type('');
+    key('ArrowDown'); key('ArrowDown');
+    expect(el('#typeSheet .hit').textContent).toBe('M-PESA Reversal');
+    key('ArrowRight');
+    expect(el('#typeSheet .hit').textContent).toBe('Paybill Reversal');
+    key('Escape');
+    expect([isOpen(), document.activeElement === el('.type-more')]).toEqual([false, true]);
+  });
+
+  it('takes the answers of the customer along, and later changes too', () => {
+    answer('sw_msisdn', '0700000001');
+    answer('sw_name', 'JANE DOE');
+    answer('sw_storo', '500');
+    openType(START);
+    expect([input('sk_msisdn').value, input('sk_name').value, input('sk_storo').value]).toEqual(['0700000001', 'JANE DOE', '500']);
+    expect(box('sk_name').classList.contains('just-filled')).toBe(true);
+    answer('sk_storo', '600');
+    openType('Agent Reversal');
+    openType('SIM Swap');
+    expect([input('sw_storo').value, input('sw_name').value]).toEqual(['500', 'JANE DOE']);
+    answer('sw_name', 'JANE ROE');
+    openType(START);
+    expect([input('sk_name').value, input('sk_storo').value]).toEqual(['JANE ROE', '600']);
+    openType('SIM Upgrade');
+    expect(input('upg_name').value).toBe('JANE ROE');
+  });
+
+  it('takes a failed answer along as failed', () => {
+    answer('sw_storo', '500');
+    failBtn('sw_storo').click();
+    openType(START);
+    expect([input('sk_storo').value, failed('sk_storo')]).toEqual(['500', true]);
+  });
+
+  it('does not refill what the agent emptied, and shares nothing about another line', () => {
+    answer('sw_name', 'JANE DOE');
+    openType(START);
+    answer('sk_name', '');
+    openType('SIM Swap');
+    openType(START);
+    expect(input('sk_name').value).toBe('');
+    answer('sk_msisdn', '0700000002');
+    openType('SIM Swap');
+    answer('sw_msisdn', '0700000001');
+    answer('sw_storo', '500');
+    openType(START);
+    expect(input('sk_storo').value).toBe('');
+  });
+
+  it('leaves a copied note as it was, and asks for no copy of a form that only came along', async () => {
+    answer('sw_name', 'JANE DOE');
+    await copy();
+    openType(START);
+    call('722222222');
+    expect(message()).toBe('Cleared for the new caller');
+    act('Undo');
+    openType('PUK Retrieval');
+    expect([input('puk_name').value, input('puk_callno').value]).toEqual(['', '722222222']);
+  });
+
+  it('gives an earlier customer nothing, and takes nothing from them', () => {
+    answer('sw_name', 'JANE DOE');
+    call('722222222');
+    openType(START);
+    expect(input('sk_name').value).toBe('');
+    answer('sk_name', 'ANN ROE');
+    openType('SIM Swap');
+    expect(input('sw_name').value).toBe('JANE DOE');
+  });
+
+  it('makes a type from the menu, in its own group at the end', async () => {
+    el('#menuItemNewType').click();
+    el<HTMLInputElement>('.app-dialog-input').value = 'My own type';
+    el('.app-dialog-btn-confirm').click();
+    await vi.waitFor(() => expect(el('#typeTitle').textContent).toBe('My own type'));
+    el('#btnBackEdit').click();
+    expect(el('#typeSheet .type-pairs:last-child').textContent).toBe('My own type');
+    openType('SIM Swap');
   });
 });

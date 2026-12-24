@@ -1,7 +1,7 @@
 import type { Count } from './stats.js';
 
 /** How the value of a field first arrived. */
-export type How = 'from360' | 'pasted' | 'typed' | 'said' | 'fromnote';
+export type How = 'from360' | 'pasted' | 'typed' | 'said' | 'fromnote' | 'carried';
 interface FieldTrace { how: How; isSettled: boolean; isChanged: boolean }
 interface FormTrace { start: number; fields: Map<string, FieldTrace> }
 

@@ -7,7 +7,7 @@ import { MIN_WINDOW_WIDTH } from './lib/window-size.js';
 import defaultConfig from './safaricom-vetting-config.json';
 import { AppDialog, DEFAULT_KEYBOARD_SHORTCUTS } from './lib/dialog.js';
 import { CallTracker, V360_CALLER, V360_HELLO, callHash, callerNumber, isNumberQuestion, isPageReport, sameIdNumber } from './lib/caller.js';
-import { StatsBook, type Count, type StatNames } from './lib/stats.js';
+import { StatsBook, type Count, type StatNames, type Stats } from './lib/stats.js';
 import { VetTrace, type How } from './lib/vet-trace.js';
 import { StatsView } from './lib/stats-view.js';
 import { tileSpans } from './lib/decline-rows.js';
@@ -43,6 +43,8 @@ import './panel.css';
 import type { NoteItem, VettingField, VettingType } from './types/index.js';
 import { logger } from './lib/logger.js';
 import { renderIcon, initIcons } from './lib/icons.js';
+import { answerKey, carryOver, type FormAnswers } from './lib/carry.js';
+import { TypeBar } from './lib/type-bar.js';
 import {
   getVarSuggestions,
   saveVarRecord,
@@ -159,7 +161,7 @@ const Storage = {
   let callAttempt = 1;
   let notes = [];
 let activeNoteId = null;
-let typeSelectComponent = null;
+let typeBar: TypeBar | null = null;
 let saveNotesTimer = null;
 
 let activeTypeId = null;
@@ -210,6 +212,10 @@ let typedIds = '';
 let typedWhileShown = '';
 /** What each type held when it was last copied. */
 let copiedForms: Record<string, string> = {};
+/** Answers that came along from another type, by type and field, as they were then. They are not the agent's work in this type. */
+let carried: Record<string, Record<string, string>> = {};
+/** The last type the agent left that shares questions with others. */
+let carryFrom = '';
 
 let fillingOrders: Record<string, string[]> = {};
 const curFillingOrder = () => {
@@ -694,6 +700,7 @@ function startAutoClear(typeId) {
       activeDiyState[typeId] = [];
       delete activeOutcomeState[typeId];
       delete copiedForms[typeId];
+      delete carried[typeId];
       delete fillingOrders[typeId];
       vetTrace.drop(typeId);
       countedVets = Object.fromEntries(Object.entries(countedVets).filter(([, v]) => v.typeId !== typeId));
@@ -723,7 +730,7 @@ function rememberCall(): () => void {
   const old = {
     values: structuredClone(formValues), status: structuredClone(itemStatus), diy: structuredClone(activeDiyState),
     outcome: structuredClone(activeOutcomeState), attempt: callAttempt, view360, filledTypes, manualStatus: structuredClone(manualStatus),
-    orders: structuredClone(fillingOrders), copiedForms, countedVets, countedSms, callingNumber, autoNumber, formCall, typedIds, typedWhileShown, oldForms: new Map(oldForms)
+    orders: structuredClone(fillingOrders), copiedForms, carried: structuredClone(carried), countedVets, countedSms, callingNumber, autoNumber, formCall, typedIds, typedWhileShown, oldForms: new Map(oldForms)
   };
   return () => {
     restoreTrace();
@@ -737,6 +744,7 @@ function rememberCall(): () => void {
     callAttempt = old.attempt;
     fillingOrders = old.orders;
     copiedForms = old.copiedForms;
+    carried = old.carried;
     countedVets = old.countedVets;
     countedSms = old.countedSms;
     callingNumber = old.callingNumber;
@@ -767,6 +775,7 @@ function resetCall(nextCustomer: V360Snapshot | null = null) {
   callAttempt = 1;
   fillingOrders = {};
   copiedForms = {};
+  carried = {};
   countedVets = {};
   countedSms = new Set();
   vetTrace.reset();
@@ -785,6 +794,7 @@ function startNewCaller() {
     if (oldForms.has(t.id)) continue;
     if (!hasWork(t)) {
       vetTrace.drop(t.id);
+      delete carried[t.id];
       continue;
     }
     const it = callerField(t);
@@ -804,7 +814,7 @@ function clearOldForms(ids: string[]) {
   for (const id of ids) {
     oldForms.delete(id);
     vetTrace.drop(id);
-    for (const part of [formValues, itemStatus, manualStatus, activeDiyState, activeOutcomeState, fillingOrders, copiedForms]) delete part[id];
+    for (const part of [formValues, itemStatus, manualStatus, activeDiyState, activeOutcomeState, fillingOrders, copiedForms, carried]) delete part[id];
     filledTypes.delete(id);
   }
   countedVets = Object.fromEntries(Object.entries(countedVets).filter(([, v]) => !ids.includes(v.typeId)));
@@ -1360,17 +1370,18 @@ function glowCaller() {
   if (it && !oldForms.has(activeTypeId) && callingNumber && callingNumber === autoNumber) glowFields([it.id]);
 }
 
-/** Whether a type holds anything besides the calling number. `own` leaves out what View 360 filled. */
+/** Whether a type holds anything besides the calling number. `own` leaves out what View 360 filled and what came from another type. */
 function hasWork(t: VettingType, own = false): boolean {
   const values = formValues[t.id] ?? {};
   const status = itemStatus[t.id] ?? {};
-  if (Object.values(status).some(Boolean)) return true;
+  const cameAlong = (id: string) => own && carried[t.id]?.[id] === answerKey(values[id], status[id]);
+  if (Object.entries(status).some(([id, s]) => s && !cameAlong(id))) return true;
   const filled = own ? new Map(detailsFor(t).map(d => [d.it.id, d.value])) : null;
   const items = new Map([...(t.required || []), ...(t.optional || [])].map(it => [it.id, it]));
   return Object.entries(values).some(([id, raw]) => {
     const value = String(raw ?? '').trim();
     const it = items.get(id);
-    return value !== '' && !it?.caller && value !== it?.defaultValue?.trim() && value !== filled?.get(id);
+    return value !== '' && !it?.caller && value !== it?.defaultValue?.trim() && value !== filled?.get(id) && !cameAlong(id);
   });
 }
 const anyWork = () => types.some(t => hasWork(t));
@@ -1390,7 +1401,10 @@ const FEATURES = {
  * Versions of the screen, so that vets before and after a change can be compared. Add one, and never change an old one,
  * when the layout, the order, a label or a default of the vetting form or its buttons changes.
  */
-const UI_CHANGES = { 1: 'Counting by type starts. Copy is the widest button' };
+const UI_CHANGES = {
+  1: 'Counting by type starts. Copy is the widest button',
+  2: 'Main types and More in one bar, the name as a title, and answers that come along to another type'
+};
 const UI_VERSION = String(Math.max(...Object.keys(UI_CHANGES).map(Number)));
 
 /** Names for what is counted. Only ids from the default settings are ever saved, as the user's own may say anything. */
@@ -1571,7 +1585,15 @@ function initStats() {
   };
   document.getElementById('btnBackStats').onclick = closeStats;
   // Deletes old days even when nothing is counted.
-  void statsBook.read().catch(err => logger.captureError('stats', err, { action: 'read' }));
+  void statsBook.read().then(stats => { typeUses = usesOf(stats); }).catch(err => logger.captureError('stats', err, { action: 'read' }));
+}
+
+function usesOf(stats: Stats): Record<string, number> {
+  const uses: Record<string, number> = {};
+  for (const { counts } of Object.values(stats)) {
+    for (const t of types) uses[t.id] = (uses[t.id] ?? 0) + (counts[`vet/${t.id}/copied`] ?? 0);
+  }
+  return uses;
 }
 
 function formSignature(t: VettingType): string {
@@ -1623,6 +1645,7 @@ function updateCallerLine() {
   if (emptied.length > 0) {
     for (const t of emptied) {
       oldForms.delete(t.id);
+      delete carried[t.id];
       vetTrace.drop(t.id);
     }
     setCallingNumber(callingNumber);
@@ -2154,14 +2177,58 @@ async function initQuickNotes() {
 
 function switchToType(targetId) {
   activeTypeId = targetId;
-  if (typeSelectComponent) {
-    typeSelectComponent.val = targetId;
-    typeSelectComponent.sync();
-  }
+  refreshTypeBar();
   Storage.set('vpad.active', targetId);
   renderForm();
   const emptyInp = mainForm.querySelector('.mat-input:not([value]), .mat-input[value=""]');
   if (emptyInp) emptyInp.focus();
+}
+
+/** Takes the answers of this customer along to the type that is opened next. Returns the fields it filled. */
+function carryAnswers(toId: string): string[] {
+  const { about, answers } = defaultConfig.typeMenu.same;
+  const idsOf = (t: VettingType) => new Set([...t.required, ...(t.optional || [])].map(it => it.id));
+  const left = curType();
+  if (left && [...about, ...answers].some(list => list.some(id => idsOf(left).has(id)))) carryFrom = left.id;
+  const from = types.find(t => t.id === carryFrom);
+  const to = types.find(t => t.id === toId);
+  // A copied note is finished, and an earlier caller's form is about someone else.
+  if (!from || !to || from === to || oldForms.has(from.id) || oldForms.has(to.id) || copiedForms[to.id] !== undefined) return [];
+  const answersOf = (t: VettingType): FormAnswers => ({ ids: idsOf(t), values: formValues[t.id] ?? {}, status: itemStatus[t.id] ?? {} });
+  const before = (carried[to.id] ??= {});
+  const list = carryOver(answersOf(from), answersOf(to), { about, answers }, new Map(Object.entries(before)));
+  const values = (formValues[to.id] ??= {});
+  const status = (itemStatus[to.id] ??= {});
+  const manual = (manualStatus[to.id] ??= {});
+  const order = (fillingOrders[to.id] ??= []);
+  const from360 = new Map(detailsFor(to).map(d => [d.it.id, d.value]));
+  for (const { from: fromField, id, value, status: verdictThere } of list) {
+    values[id] = value;
+    status[id] = verdictThere;
+    if (manualStatus[from.id]?.[fromField]) manual[id] = true;
+    else delete manual[id];
+    if (!order.includes(id)) order.push(id);
+    before[id] = answerKey(value, verdictThere);
+    if (value) vetTrace.fill(to.id, id, from360.get(id) === value ? 'from360' : 'carried');
+  }
+  return list.filter(c => c.value !== '').map(c => c.id);
+}
+
+/** The agent picked another type. */
+function pickType(id: string) {
+  const from = curType();
+  if (from && from.id !== id) {
+    noteNext('switch');
+    if (!oldForms.has(from.id) && needsCopy(from)) count([{ group: 'switch', id: from.id, action: id }]);
+  }
+  let filled: string[] = [];
+  keepingSendUndo(() => { filled = carryAnswers(id); });
+  switchToType(id);
+  mainForm.scrollTop = 0;
+  mainForm.classList.remove('other-type');
+  void mainForm.offsetWidth;
+  mainForm.classList.add('other-type');
+  glowFields(filled);
 }
 
 /* ==========================================================================
@@ -3274,45 +3341,41 @@ document.addEventListener('visibilitychange', () => {
 /* ==========================================================================
    Mount CreatableSelect for Vetting Types
    ========================================================================== */
-const typeSelectMount = document.getElementById('typeSelectMount');
+/** How often each type was copied in the days that are kept. */
+let typeUses: Record<string, number> = {};
 
-function initTypeSelect() {
-  const options = types.map(t => ({ value: t.id, label: t.name }));
-  typeSelectComponent = new CreatableSelect(typeSelectMount, {
-    options,
-    value: activeTypeId,
-    placeholder: 'Vetting type... (Ctrl+K)',
-    onChange: (val) => {
-      const from = curType();
-      if (from && from.id !== val) {
-        noteNext('switch');
-        if (!oldForms.has(from.id) && needsCopy(from)) count([{ group: 'switch', id: from.id, action: val }]);
-      }
-      switchToType(val);
-    },
-    onCreate: (opt) => {
-      const newTypeObj = {
-        id: opt.value,
-        name: opt.label,
-        required: [
-          { id: uid(), label: 'Full Name', len: 0 },
-          { id: uid(), label: 'ID Number', len: 8 },
-          { id: uid(), label: 'Line Number', len: 10 }
-        ],
-        optional: []
-      };
-      types.push(newTypeObj);
-      switchToType(newTypeObj.id);
-      openEditView();
-    }
+function initTypeBar() {
+  typeBar = new TypeBar(document.getElementById('typeBar'), {
+    root: document.querySelector<HTMLElement>('.views-root'),
+    title: document.getElementById('typeTitle'),
+    menu: defaultConfig.typeMenu,
+    defaults: defaultConfig.types,
+    uses: () => typeUses,
+    onPick: pickType
   });
+  refreshTypeBar();
 }
 
-function refreshTypeSelect() {
-  if (typeSelectComponent) {
-    const options = types.map(t => ({ value: t.id, label: t.name }));
-    typeSelectComponent.setOptions(options, activeTypeId);
-  }
+function refreshTypeBar() {
+  typeBar?.show(types, activeTypeId);
+}
+
+async function addType() {
+  const name = (await AppDialog.prompt({ title: 'New vetting type', message: 'What is it called?', confirmText: 'Create' }))?.trim();
+  if (!name) return;
+  const id = uid();
+  types.push({
+    id, name,
+    required: [
+      { id: uid(), label: 'Full Name', len: 0 },
+      { id: uid(), label: 'ID Number', len: 8 },
+      { id: uid(), label: 'Line Number', len: 10 }
+    ],
+    optional: []
+  });
+  saveTypes();
+  switchToType(id);
+  openEditView();
 }
 
 /* ==========================================================================
@@ -3338,7 +3401,7 @@ function openEditView() {
 function closeEditView() {
   editView.style.display = 'none';
   saveTypes();
-  refreshTypeSelect();
+  refreshTypeBar();
   // Scrub '' entries for items that now have a defaultValue so renderForm re-applies defaults
   const t = curType();
   if (t) {
@@ -3666,7 +3729,7 @@ function bindEditEvents() {
       t.name = nameInput.value || 'Untitled';
       delete t.shortName;
       saveTypes();
-      refreshTypeSelect();
+      refreshTypeBar();
     };
   }
 
@@ -3782,7 +3845,7 @@ function bindEditEvents() {
         itemStatus[newId] = {};
         activeTypeId = newId;
         saveTypes();
-        refreshTypeSelect();
+        refreshTypeBar();
         renderEditView();
       } else if (targetEl.id === 'btnDeleteType') {
         if (types.length <= 1) {
@@ -3801,7 +3864,7 @@ function bindEditEvents() {
           delete itemStatus[t.id];
           activeTypeId = types[0].id;
           saveTypes();
-          refreshTypeSelect();
+          refreshTypeBar();
           closeEditView();
         }
       }
@@ -4193,6 +4256,11 @@ function initMenu() {
     };
   }
 
+  document.getElementById('menuItemNewType').onclick = () => {
+    closeMenu();
+    void addType();
+  };
+
   if (menuItemEditType) {
     menuItemEditType.onclick = () => {
       closeMenu();
@@ -4575,7 +4643,7 @@ function renderTemplateCards(container, list, type) {
         if (typeId && types.some(t => t.id === typeId)) {
           activeTypeId = typeId;
           saveTypes();
-          refreshTypeSelect();
+          refreshTypeBar();
           renderForm();
           if (quickSmsView) quickSmsView.style.display = 'none';
         }
@@ -5788,7 +5856,7 @@ function renderSettingsView() {
           saveSettings();
 
           applyTheme(settings.theme || 'auto');
-          refreshTypeSelect();
+          refreshTypeBar();
           renderForm();
           renderSettingsView();
 
@@ -5865,7 +5933,7 @@ function renderSettingsView() {
       itemStatus = {};
       saveTypes();
       settingsView.style.display = 'none';
-      refreshTypeSelect();
+      refreshTypeBar();
       renderForm();
     }
   };
@@ -5943,14 +6011,7 @@ function returnToVettingAndSearch() {
   }
   window.scrollTo({ top: 0, left: 0 });
 
-  // Open and focus vetting combobox
-  if (typeSelectComponent) {
-    typeSelectComponent.open();
-    if (typeSelectComponent.input) {
-      typeSelectComponent.input.focus();
-      typeSelectComponent.input.select();
-    }
-  }
+  typeBar?.open();
 }
 
 function showShortcutsDialog() {
@@ -6018,7 +6079,7 @@ let escHasPanel = false;
 window.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   escHasPanel = declineState !== 'closed' || menuDropdown?.style.display !== 'none' || !!document.getElementById('activeSakaPopover')
-    || !!document.querySelector('.c-select.open, .modal-card:not([style*="none"]), .contacts-mode.dock-open');
+    || !!document.querySelector('.c-select.open, .type-sheet.open, .modal-card:not([style*="none"]), .contacts-mode.dock-open');
 }, true);
 
 const shortcutHandlers = {
@@ -6397,7 +6458,7 @@ async function init() {
   }
 
   applyTheme(settings.theme || 'auto');
-  initTypeSelect();
+  initTypeBar();
   renderForm();
   await initCallPad();
   await initQuickNotes();

@@ -119,7 +119,7 @@ describe('how a vet went', () => {
       'field/swap.sw_idnum/early': 1, 'field/swap.sw_name/pasted': 1
     });
     expect({ ...only('trace'), ...only('effort'), ...only('time'), ...only('ui') }).toEqual({
-      'trace/swap/vets': 1, 'effort/typed1to2/vets': 1, 'time/swap/under1': 1, 'ui/1/vets': 1
+      'trace/swap/vets': 1, 'effort/typed1to2/vets': 1, 'time/swap/under1': 1, 'ui/2/vets': 1
     });
     expect(Object.values(only('end'))).toEqual([1]);
     expect(JSON.stringify(store[KEY])).not.toMatch(/JANE|0123456|500/);

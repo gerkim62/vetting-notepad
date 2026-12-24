@@ -209,21 +209,170 @@ input, select, textarea { font: inherit; color: inherit; border: 0; background: 
 }
 
 /* ==========================================================================
-   Header Bar with Creatable Select
+   Header Bar
    ========================================================================== */
 .top-nav {
   position: relative;
   flex: none;
-  height: 36px;
+  height: 42px;
   padding: 0 6px;
   display: flex;
   align-items: center;
-  gap: 4px;
-  border-bottom: 1px solid var(--border-line);
+  gap: 6px;
   background: var(--bg-panel);
   z-index: 25;
   width: 100%;
   box-sizing: border-box;
+  /* Above the list until it has closed. */
+  transition: z-index 0s 0.16s;
+}
+.types-open .top-nav { z-index: 86; transition: none; }
+
+/* Equal parts that never change. The name of the open type is the title of the form. */
+.type-bar, .type-sheet { --thumb: #fff; }
+[data-theme="dark"] :is(.type-bar, .type-sheet) { --thumb: #435170; }
+@media (prefers-color-scheme: dark) { [data-theme="auto"] :is(.type-bar, .type-sheet) { --thumb: #435170; } }
+.type-bar {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--parts, 3), minmax(0, 1fr));
+  height: 30px;
+  padding: 2px;
+  border-radius: 15px;
+  background: var(--bg-hover);
+}
+.type-bar::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc((100% - 4px) / var(--parts, 3));
+  border-radius: 15px;
+  background: var(--thumb);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  translate: calc(var(--at, 0) * 100%) 0;
+  transition: translate 0.2s cubic-bezier(0.3, 0.9, 0.3, 1);
+}
+.type-bar button {
+  position: relative;
+  min-width: 0;
+  height: 26px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 15px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  white-space: nowrap;
+  transition: color 0.15s;
+}
+.type-bar button:is(:hover, .on, [aria-pressed="true"], [aria-expanded="true"]) { color: var(--text-main); }
+.type-bar button:focus-visible { outline: 2px solid var(--saf-emerald); outline-offset: -2px; }
+.type-bar svg { margin-left: 4px; vertical-align: -1px; stroke-width: 3; transition: rotate 0.16s; }
+.type-bar [aria-expanded="true"] svg { rotate: 180deg; }
+
+/* An action, not a type: its own button, of the same material. */
+.top-nav #btnMenu {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--bg-hover);
+  color: var(--text-muted);
+}
+.top-nav #btnMenu:is(:hover, :active) { background: var(--tile); color: var(--text-main); }
+.top-nav #btnMenu:focus-visible { outline: 2px solid var(--saf-emerald); outline-offset: 1px; }
+
+.type-title { flex: none; margin: 0; padding: 3px 6px 5px; color: var(--text-main); font-size: 13px; font-weight: 600; line-height: 1.3; }
+
+/* The bar grows down into the list: one surface, without a border between them. */
+.type-sheet {
+  position: absolute;
+  z-index: 85;
+  inset: 0 0 auto;
+  max-height: 100%;
+  padding: 44px 6px 8px;
+  overflow-y: auto;
+  box-sizing: border-box;
+  border-radius: 0 0 18px 18px;
+  background: var(--bg-panel);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.33);
+  scrollbar-width: thin;
+  clip-path: inset(0 0 calc(100% - 42px) 0);
+  visibility: hidden;
+  transition: clip-path 0.16s ease-in, visibility 0s 0.16s;
+}
+/* Visible at once: a hidden search field cannot take the focus. */
+.type-sheet.open { clip-path: inset(0 0 -40px 0); visibility: visible; transition: clip-path 0.22s cubic-bezier(0.3, 0.9, 0.3, 1); }
+.type-veil { position: absolute; z-index: 84; inset: 0; background: rgba(0, 0, 0, 0.33); transition: opacity 0.12s, visibility 0.12s; }
+[data-theme="light"] .type-veil { background: rgba(15, 23, 42, 0.18); }
+.type-sheet:not(.open) + .type-veil { opacity: 0; visibility: hidden; }
+.type-find { position: relative; margin-bottom: 6px; }
+.type-find svg { position: absolute; left: 9px; top: 8px; color: var(--text-muted); }
+.type-find input {
+  display: block;
+  width: 100%;
+  height: 30px;
+  padding: 0 10px 0 29px;
+  border: 0;
+  border-radius: 10px;
+  outline: none;
+  background: var(--bg-hover);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 12.5px;
+}
+.type-find input::placeholder { color: var(--text-muted); }
+.type-find input:has(+ .type-none:not(:empty)) { padding-right: 72px; }
+.type-none { position: absolute; right: 10px; top: 0; color: var(--text-muted); font-size: 11.5px; line-height: 30px; }
+.type-pairs { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; overflow: hidden; border-radius: 10px; }
+.type-pairs + .type-pairs { margin-top: 6px; }
+.type-pairs [role="option"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  min-height: 30px;
+  padding: 0 9px;
+  box-sizing: border-box;
+  background: var(--bg-hover);
+  color: var(--text-main);
+  font-size: 12px;
+  line-height: 1.25;
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.12s, background-color 0.12s;
+}
+.type-pairs [role="option"]:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.type-pairs span { min-width: 0; overflow-wrap: anywhere; }
+.type-pairs [role="option"]:not(.off):hover { background: var(--tile); }
+/* Searching never moves anything: what does not match fades where it is. */
+.type-pairs .off { color: color-mix(in srgb, var(--text-main) 26%, transparent) !important; }
+/* The same highlight as in the bar. */
+.type-pairs .hit { border-radius: 9px; background: var(--thumb) !important; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2); }
+.type-pairs svg { flex: none; color: var(--saf-emerald-light); stroke-width: 2.6; visibility: hidden; }
+.type-pairs [aria-selected="true"] svg { visibility: visible; }
+.type-pairs .off svg { opacity: 0.35; }
+#mainForm.other-type { animation: other-type 0.14s ease-out; }
+@keyframes other-type { from { opacity: 0; } }
+@media (max-width: 260px) {
+  .top-nav { gap: 4px; padding: 0 4px 0 6px; }
+  .type-bar button, .type-pairs [role="option"] { font-size: 11px; }
+  .type-sheet { padding-inline: 6px 4px; }
+  .type-pairs [role="option"] { padding: 0 6px; }
+  .type-pairs svg { width: 11px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .top-nav, .type-bar::before, .type-bar svg, .type-sheet, .type-sheet.open, .type-veil { transition: none; }
+  #mainForm.other-type { animation: none; }
 }
 
 .top-nav .c-select,
@@ -1422,7 +1571,8 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
 #app:has(.modal-card:not([style*="none"])) .msg-line { z-index: 125; }
 @keyframes msg-in { from { opacity: 0; transform: translateY(8px); } }
 @media (prefers-reduced-motion: reduce) { .msg-line { animation: none; } }
-#mainForm { margin-bottom: var(--message, 0); }
+/* The scrollbar has its own room, so nothing moves between a long and a short form. */
+#mainForm { margin-bottom: var(--message, 0); scrollbar-gutter: stable; }
 .msg-body { flex: 1; min-width: 0; line-height: 1.4; overflow-wrap: anywhere; }
 .msg-line button { flex: none; height: 24px; border-radius: 6px; }
 .msg-line button:hover { background: var(--border-line); }
@@ -1805,8 +1955,6 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
 .quick-dock.at-corner.opens-down.at-right { --rad: 0 0 0 8px; --pill: 0 0 0 8px; }
 .quick-dock.at-edge:not(.open) .quick-main svg { width: 14px !important; height: 14px !important; }
 .quick-dock.open:is(.at-edge, .at-corner) .quick-main, .quick-dock:is(.at-edge, .at-corner) .quick-pad { border-radius: 7px; }
-/* An open type list may not be covered. */
-#app:has(.top-nav .c-select.open) .quick-dock { visibility: hidden; }
 .quick-dock.dragging, .quick-dock.dragging * { cursor: grabbing; }
 
 /* Quick notes window */
@@ -2219,7 +2367,7 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
    ========================================================================== */
 .menu-dropdown {
   position: absolute;
-  top: 36px;
+  top: 42px;
   right: 6px;
   max-width: calc(100% - 12px);
   min-width: 0;

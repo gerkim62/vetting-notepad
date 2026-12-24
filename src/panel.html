@@ -12,9 +12,9 @@
   <div id="app">
     <!-- Main Views Container -->
     <div class="views-root">
-      <!-- Top Navigation Bar with Creatable Select -->
+      <!-- The vetting types -->
       <header class="top-nav">
-        <div id="typeSelectMount" class="c-select"></div>
+        <div id="typeBar" class="type-bar" role="group" aria-label="Vetting type"></div>
 
         <!-- Hamburger Menu Icon -->
         <button class="ibtn" id="btnMenu" title="Menu" aria-label="Menu">
@@ -42,6 +42,10 @@
           <i data-lucide="pencil" style="width:13px;height:13px;"></i>
           <span>Edit Vetting Items</span>
         </button>
+        <button type="button" class="menu-item" id="menuItemNewType" role="menuitem">
+          <i data-lucide="plus" style="width:13px;height:13px;"></i>
+          <span>New vetting type</span>
+        </button>
         <button type="button" class="menu-item" id="menuItemStats" role="menuitem">
           <i data-lucide="chart-column" style="width:13px;height:13px;"></i>
           <span>My stats</span>
@@ -57,6 +61,8 @@
           <kbd class="menu-kbd">Alt+Shift+S</kbd>
         </button>
       </div>
+
+      <h1 class="type-title" id="typeTitle"></h1>
 
       <!-- Main Scrollable Form Area -->
       <div class="scroll-pane" id="mainForm"></div>
