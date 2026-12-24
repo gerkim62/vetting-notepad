@@ -4,6 +4,10 @@
  */
 export const V360_LINK = 'VPAD_V360_LINK';
 export const V360_UPDATE = 'VPAD_V360_UPDATE';
+/** Page to notepad: put the form back as it was before the customer was sent. */
+export const V360_UNDO = 'VPAD_V360_UNDO';
+/** Notepad to page: that is no longer possible, because the form was changed or another call started. */
+export const V360_UNDO_OVER = 'VPAD_V360_UNDO_OVER';
 
 export interface V360Ref {
   values: string[];
@@ -30,6 +34,8 @@ export function isV360Message(m: unknown): m is V360Message {
   return (m.type === V360_LINK || m.type === V360_UPDATE) && !!s && typeof s === 'object'
     && 'msisdn' in s && typeof s.msisdn === 'string' && 'refs' in s && !!s.refs && typeof s.refs === 'object';
 }
+
+export const isMessageOf = (m: unknown, type: string): boolean => !!m && typeof m === 'object' && 'type' in m && m.type === type;
 
 export interface V360Message { type: typeof V360_LINK | typeof V360_UPDATE; snapshot: V360Snapshot }
 

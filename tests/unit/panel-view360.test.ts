@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { V360_LINK, V360_UPDATE, readView360, type V360Snapshot } from '../../src/lib/view360.js';
+import { V360_LINK, V360_UNDO, V360_UNDO_OVER, V360_UPDATE, readView360, type V360Snapshot } from '../../src/lib/view360.js';
 import config from '../../src/safaricom-vetting-config.json';
 import { V360_ASK_NUMBER, V360_CALLER, V360_SHOWN } from '../../src/lib/caller.js';
 import { view360Page, type PageOptions } from './view360-page.js';
@@ -347,6 +347,83 @@ describe('panel with View 360 answers', () => {
   it('never fills the ID of a third party caller with the owner of the line', () => {
     const caller = config.types.flatMap(x => x.required).find(f => f.id === 'bar3_caller_id');
     expect(caller?.v360PasteOnly).toBe(true);
+  });
+});
+
+describe('taking back a Send from View 360', () => {
+  const tell = vi.fn(async (_tab: number, _m: { type: string }) => {});
+  const from = (type: string, snapshot?: V360Snapshot, tab = 7) => {
+    const reply = vi.fn();
+    listener({ type, snapshot }, { id: 'me', url: PAGE, tab: { id: tab } }, reply);
+    return reply.mock.calls[0]?.[0];
+  };
+  const undo = (tab?: number) => from(V360_UNDO, undefined, tab);
+  const over = () => tell.mock.calls.filter(([tab, m]) => tab === 7 && m.type === V360_UNDO_OVER).length;
+  const details = () => ['sw_name', 'sw_idnum', 'sw_yob', 'sw_storo'].map(id => input(id).value);
+  const realTabs = chrome.tabs;
+  beforeEach(() => {
+    tell.mockClear();
+    Object.assign(chrome, { tabs: { ...realTabs, sendMessage: tell } });
+  });
+  afterAll(() => { Object.assign(chrome, { tabs: realTabs }); });
+
+  it('puts back what was typed before, once', () => {
+    answer('sw_yob', '1991');
+    answer('sw_storo', '500');
+    from(V360_LINK, snap());
+    expect(details()).toEqual(["JANE O'DOE", JANE, '1990', '500']);
+    expect(undo()).toEqual({ ok: true });
+    expect(details()).toEqual(['', '', '1991', '500']);
+    expect(from(V360_UPDATE, snap())).toEqual({ ok: false });
+    expect(undo()).toEqual({ ok: false });
+  });
+
+  it('brings back the customer before, and a second Send of the same one does not get in the way', () => {
+    from(V360_LINK, snap());
+    answer('sw_storo', '500');
+    from(V360_LINK, ann());
+    from(V360_LINK, ann());
+    expect(details()).toEqual(["JANE ANN O'DOE", ANN, '1990', '']);
+    expect(undo()).toEqual({ ok: true });
+    expect(details()).toEqual(["JANE O'DOE", JANE, '1990', '500']);
+  });
+
+  it('is over, and says so once, when the agent changes anything', () => {
+    from(V360_LINK, snap());
+    answer('sw_storo', '5');
+    answer('sw_storo', '50');
+    expect([over(), undo()]).toEqual([1, { ok: false }]);
+    expect(details()).toEqual(["JANE O'DOE", JANE, '1990', '50']);
+    from(V360_LINK, snap());
+    failBtn('sw_yob').click();
+    expect(over()).toBe(2);
+    from(V360_LINK, snap());
+    document.getElementById('btnClear')!.click();
+    expect([over(), undo(), details()]).toEqual([3, { ok: false }, ['', '', '', '']]);
+  });
+
+  it('is over when another call starts', () => {
+    call('711111111');
+    from(V360_LINK, snap());
+    call('');
+    expect(over()).toBe(0);
+    call('722222222');
+    expect([over(), undo()]).toEqual([1, { ok: false }]);
+  });
+
+  it('is not over because of details that follow, or another type being opened', () => {
+    from(V360_LINK, snap({ loading: true }));
+    from(V360_UPDATE, snap());
+    openType('M-PESA PIN Unlock');
+    expect(document.querySelector('#inp_sw_name')).toBeNull();
+    openType('SIM Swap');
+    expect([over(), undo()]).toEqual([0, { ok: true }]);
+    expect(details()).toEqual(['', '', '', '']);
+  });
+
+  it('answers only the tab that sent', () => {
+    from(V360_LINK, snap());
+    expect([undo(8), undo(7)]).toEqual([{ ok: false }, { ok: true }]);
   });
 });
 

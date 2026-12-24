@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { V360_LINK, V360_UPDATE } from '../../src/lib/view360.js';
+import { V360_LINK, V360_UNDO, V360_UNDO_OVER, V360_UPDATE } from '../../src/lib/view360.js';
 import { CALLER_INPUT_ID, CALL_ATTR, V360_CALLER, V360_HELLO, V360_SHOWN } from '../../src/lib/caller.js';
 import { view360Page } from './view360-page.js';
 
@@ -27,7 +27,7 @@ afterEach(() => vi.advanceTimersByTimeAsync(3000));
 describe('Send to Notepad button', () => {
   it('sits under the title, not next to View All', () => {
     const title = viewAll().parentElement!.firstElementChild as HTMLElement;
-    expect(button().parentElement).toBe(title);
+    expect(button().parentElement!.parentElement).toBe(title);
     expect(title.style.flexDirection).toBe('column');
     expect(label()).toBe('Send to Notepad');
   });
@@ -84,6 +84,65 @@ describe('Send to Notepad button', () => {
     [...document.querySelectorAll('p')].find(p => p.textContent === '3000 KES')!.textContent = '4000 KES';
     await settle();
     expect(sent(V360_UPDATE)).toHaveLength(1);
+  });
+});
+
+describe('Undo beside the button', () => {
+  const undo = () => document.querySelector<HTMLButtonElement>('#vpad-undo-send')!;
+  const isOn = () => undo().classList.contains('on');
+  const click = async () => { button().click(); await vi.advanceTimersByTimeAsync(0); };
+  afterEach(() => vi.advanceTimersByTimeAsync(9000));
+
+  it('shows only after a Send that worked, and goes after eight seconds', async () => {
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(isOn()).toBe(false);
+    send.mockResolvedValueOnce({ ok: false });
+    await click();
+    expect(isOn()).toBe(false);
+    await click();
+    expect(isOn()).toBe(true);
+    await vi.advanceTimersByTimeAsync(7900);
+    expect(isOn()).toBe(true);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(isOn()).toBe(false);
+  });
+
+  it('stays while the mouse is on it', async () => {
+    await click();
+    undo().dispatchEvent(new Event('pointerenter'));
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(isOn()).toBe(true);
+    undo().dispatchEvent(new Event('pointerleave'));
+    await vi.advanceTimersByTimeAsync(3100);
+    expect(isOn()).toBe(false);
+  });
+
+  it('asks the notepad once, and sends no later details of that customer', async () => {
+    document.body.innerHTML = view360Page({ msisdn: '744444444' });
+    await settle();
+    await click();
+    undo().click();
+    undo().click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect([sent(V360_UNDO).length, isOn(), label()]).toEqual([1, false, 'Send to Notepad']);
+    [...document.querySelectorAll('p')].find(p => p.textContent === '3000 KES')!.textContent = '4000 KES';
+    await settle();
+    expect(sent(V360_UPDATE)).toHaveLength(0);
+  });
+
+  it('goes when the notepad says it is over, and when another customer is opened', async () => {
+    await click();
+    hello({ type: V360_UNDO_OVER }, { id: 'someone else' }, vi.fn());
+    expect(isOn()).toBe(true);
+    hello({ type: V360_UNDO_OVER }, { id: 'me' }, vi.fn());
+    expect(isOn()).toBe(false);
+    await click();
+    document.body.innerHTML = view360Page();
+    await settle();
+    expect(isOn()).toBe(true);
+    document.body.innerHTML = view360Page({ msisdn: '755555555' });
+    await settle();
+    expect(isOn()).toBe(false);
   });
 });
 

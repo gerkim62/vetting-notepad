@@ -22,7 +22,7 @@ import { DEFAULT_MAX_SECONDARY, groupStatus, tallySecondary } from './lib/tally.
 import { ContactsView } from './lib/contacts-view.js';
 import { mergeBook, readBook } from './lib/contacts.js';
 import { buildNote, declinedBy, labelMain, noteResult, type NoteInput } from './lib/note.js';
-import { V360_LINK, isV360Message, hintText, saidText, isView360Url, resolveRef, sameNumber, unavailableReason, verdict, type V360Snapshot } from './lib/view360.js';
+import { V360_LINK, V360_UNDO, V360_UNDO_OVER, isMessageOf, isV360Message, hintText, saidText, isView360Url, resolveRef, sameNumber, unavailableReason, verdict, type V360Snapshot } from './lib/view360.js';
 import { cleanPhone, expectedLength, isFullLength, lengthState } from './lib/field-length.js';
 import { sortTypes, upgradeTypes } from './lib/config-upgrade.js';
 import { parseVettingText, isVettingClipboardText, parseMpesaTxnText, resolveMpesaPastedFieldValue } from './lib/parser.js';
@@ -697,35 +697,13 @@ function startAutoClear(typeId) {
   }, 1000);
 }
 
-/** Empties every form, puts in the number of the caller on the line, and returns a function that puts everything back. */
-function resetCall(nextCustomer: V360Snapshot | null = null) {
+/** Returns a function that puts every form back as it is now. */
+function rememberCall(): () => void {
   const old = {
     values: structuredClone(formValues), status: structuredClone(itemStatus), diy: structuredClone(activeDiyState),
     outcome: structuredClone(activeOutcomeState), attempt: callAttempt, view360, filledTypes, manualStatus: structuredClone(manualStatus),
     orders: structuredClone(fillingOrders), copiedForms, countedVets, countedSms, callingNumber, autoNumber, formCall, typedIds, typedWhileShown
   };
-  contactsView.nextCustomer();
-  const redraw = () => {
-    renderForm();
-    syncForm();
-  };
-  formValues = {};
-  itemStatus = {};
-  view360 = nextCustomer;
-  filledTypes = new Set();
-  manualStatus = {};
-  activeDiyState = {};
-  activeOutcomeState = {};
-  callAttempt = 1;
-  fillingOrders = {};
-  copiedForms = {};
-  countedVets = {};
-  countedSms = new Set();
-  callingNumber = '';
-  autoNumber = '';
-  fillCaller();
-  redraw();
-  glowCaller();
   return () => {
     formValues = old.values;
     itemStatus = old.status;
@@ -744,8 +722,34 @@ function resetCall(nextCustomer: V360Snapshot | null = null) {
     formCall = old.formCall;
     typedIds = old.typedIds;
     typedWhileShown = old.typedWhileShown;
-    redraw();
+    renderForm();
+    syncForm();
   };
+}
+
+/** Empties every form, puts in the number of the caller on the line, and returns a function that puts everything back. */
+function resetCall(nextCustomer: V360Snapshot | null = null) {
+  const restore = rememberCall();
+  contactsView.nextCustomer();
+  formValues = {};
+  itemStatus = {};
+  view360 = nextCustomer;
+  filledTypes = new Set();
+  manualStatus = {};
+  activeDiyState = {};
+  activeOutcomeState = {};
+  callAttempt = 1;
+  fillingOrders = {};
+  copiedForms = {};
+  countedVets = {};
+  countedSms = new Set();
+  callingNumber = '';
+  autoNumber = '';
+  fillCaller();
+  renderForm();
+  syncForm();
+  glowCaller();
+  return restore;
 }
 
 const padsToClear = (): string[] => (clearCallpadOnClear && smartCallPadInstance ? smartCallPadInstance.getPads().filter(pad => pad.trim()) : []);
@@ -1221,7 +1225,7 @@ function fillType(t: VettingType, overwrite: boolean): string[] {
 /** Fills the open type the first time it is seen, so a field the agent empties stays empty. */
 function fillFromView360() {
   const t = curType();
-  if (t && view360 && !filledTypes.has(t.id)) fillType(t, false);
+  if (t && view360 && !filledTypes.has(t.id)) keepingSendUndo(() => fillType(t, false));
 }
 
 /* ==========================================================================
@@ -1424,6 +1428,7 @@ const isNewCall = () => isOccupied() && formCall !== calls.id;
 
 /** Says that someone else is calling while the last customer is still in the form. Changes nothing by itself. */
 function updateCallerLine() {
+  checkSendUndo();
   if (!isOccupied()) formCall = calls.id;
   const ids = idsInForm().join();
   if (ids !== typedIds) {
@@ -1636,8 +1641,43 @@ function glowFields(ids: string[], small = new Set<string | undefined>()) {
   });
 }
 
+/** Takes back the last Send from View 360. It is offered there, in the tab that sent, for as long as nothing else changed. */
+let sendUndo: { tab: number; restore: () => void; work: string } | null = null;
+/** What the agent has done so far, and the call it is for. */
+const workNow = () => JSON.stringify([types.map(formSignature), callAttempt, copiedForms, calls.id]);
+
+function checkSendUndo() {
+  if (!sendUndo || sendUndo.work === workNow()) return;
+  const { tab } = sendUndo;
+  sendUndo = null;
+  chrome.tabs?.sendMessage(tab, { type: V360_UNDO_OVER }).catch(() => {});
+}
+
+/** For what View 360 changes in the form by itself, which is not the agent's work. */
+function keepingSendUndo(change: () => void) {
+  const undo = sendUndo;
+  sendUndo = null;
+  change();
+  if (undo) sendUndo = { ...undo, work: workNow() };
+}
+
+function undoSend(tab: number): boolean {
+  checkSendUndo();
+  if (sendUndo?.tab !== tab) return false;
+  const { restore } = sendUndo;
+  sendUndo = null;
+  stopAutoClear();
+  disarmPaste();
+  restore();
+  return true;
+}
+
 /** The agent pressed Send in View 360: its details win, and a new customer starts with an empty form. */
-function receiveCustomer(snapshot: V360Snapshot) {
+function receiveCustomer(snapshot: V360Snapshot, tab: number) {
+  checkSendUndo();
+  // Sending the same customer twice in a row is one Send, so Undo still goes back to before the first.
+  const restore = sendUndo && view360?.msisdn === snapshot.msisdn ? sendUndo.restore : rememberCall();
+  sendUndo = null;
   stopAutoClear();
   disarmPaste();
   const idNumber = snapshot.refs.idNumber?.values[0] ?? '';
@@ -1654,6 +1694,7 @@ function receiveCustomer(snapshot: V360Snapshot) {
   recheckAnswers();
   // The filling itself says that it worked, so there is no message.
   glowFields(filled.find(f => f.t === curType())?.ids ?? [], small);
+  sendUndo = { tab, restore, work: workNow() };
 }
 
 if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
@@ -1672,18 +1713,22 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
       sendResponse({ number: numberForCustomer(message.idNumber) });
       return;
     }
+    if (isMessageOf(message, V360_UNDO)) {
+      sendResponse({ ok: undoSend(sender.tab?.id ?? -1) });
+      return;
+    }
     if (!isV360Message(message)) return;
     const { type, snapshot } = message;
     if (type !== V360_LINK) {
       const sameCustomer = view360?.msisdn === snapshot.msisdn;
       if (sameCustomer) {
         view360 = snapshot;
-        recheckAnswers();
+        keepingSendUndo(recheckAnswers);
       }
       sendResponse({ ok: sameCustomer });
       return;
     }
-    receiveCustomer(snapshot);
+    receiveCustomer(snapshot, sender.tab?.id ?? -1);
     countUse('link');
     sendResponse({ ok: true });
   });
