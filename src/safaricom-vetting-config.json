@@ -146,6 +146,7 @@
           "len": 0,
           "info": "[SAKA VMDA-0001]\nCurrent airtime balance on CBS IN-Data.",
           "role": "secondary",
+          "v360": "airtimeBalance",
           "kind": "money",
           "short": "Airtime"
         },
@@ -742,6 +743,7 @@
           "len": 0,
           "info": "[SAKA VMDA-0001]\nCurrent airtime balance.",
           "role": "secondary",
+          "v360": "airtimeBalance",
           "kind": "money",
           "short": "Airtime"
         },
@@ -1074,7 +1076,7 @@
       "copyTitle": "Paybill Reversal – Vetting",
       "contacts": {
         "sms": "sms_paybill_rev",
-        "hint": "Paybill",
+        "about": "Save an organization’s name and phone. Then paste a customer’s M-\u2060PESA code to copy their reversal SMS.",
         "name": "ORGANIZATION",
         "phone": "PHONE",
         "code": "TXN CODE"
@@ -2334,6 +2336,7 @@
           "len": 0,
           "info": "[SAKA VMDA-0001]\nCurrent airtime balance.",
           "role": "secondary",
+          "v360": "airtimeBalance",
           "kind": "money",
           "short": "Airtime"
         },
@@ -3141,6 +3144,7 @@
           "len": 0,
           "info": "[SAKA VMDA-0001]\nAirtime balance on CBS IN-Data.",
           "role": "secondary",
+          "v360": "airtimeBalance",
           "kind": "money",
           "short": "Airtime"
         },

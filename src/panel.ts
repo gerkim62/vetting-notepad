@@ -2243,7 +2243,7 @@ let shownContactsType = '';
 let contactsOwner = '';
 
 const contactsView = new ContactsView(contactsRoot, {
-  hint: () => curType()?.contacts?.hint ?? '',
+  about: () => curType()?.contacts?.about ?? '',
   load: async () => readBook((await Storage.get(CONTACTS_KEY, {}))?.[contactsOwner]),
   save: async book => Storage.set(CONTACTS_KEY, { ...await Storage.get(CONTACTS_KEY, {}), [contactsOwner]: book }),
   getCode: () => String(curValues()[CODE_ID] ?? ''),
@@ -3615,6 +3615,7 @@ function createEditRowHtml(it, kind, idx, total, list) {
             <option value="gender" ${it.v360 === 'gender' ? 'selected' : ''}>Gender</option>
             <option value="docType" ${it.v360 === 'docType' ? 'selected' : ''}>Document Type</option>
             <option value="fdns" ${it.v360 === 'fdns' ? 'selected' : ''}>Frequently Dialled Number (check only)</option>
+            <option value="airtimeBalance" ${it.v360 === 'airtimeBalance' ? 'selected' : ''}>Airtime Balance (check only)</option>
             <option value="mpesaBalance" ${it.v360 === 'mpesaBalance' ? 'selected' : ''}>M-PESA Balance (check only)</option>
             <option value="fulizaLimit" ${it.v360 === 'fulizaLimit' ? 'selected' : ''}>Fuliza Limit (check only)</option>
             <option value="mshwariLimit" ${it.v360 === 'mshwariLimit' ? 'selected' : ''}>M-Shwari Limit (check only)</option>
@@ -6369,7 +6370,7 @@ function toggleNotesView() {
 /* ==========================================================================
    Initialization
    ========================================================================== */
-const CURRENT_CONFIG_VERSION = 22;
+const CURRENT_CONFIG_VERSION = 23;
 
 function syncVettingTypesWithDefaults(userTypes: VettingType[]): { types: VettingType[]; modified: boolean } {
   const defaults = defaultVettingTypes();

@@ -2,7 +2,7 @@
 const pair = (label: string, value: string, tag = 'p') => `<div><p>${label}</p><${tag}>${value}</${tag}></div>`;
 
 export interface PageOptions {
-  middle?: string; fdnPage?: string; fdnSearch?: string; fulizaOptIn?: string; mshwari?: string; mshwariSavings?: string; mshwariFee?: string; fuliza?: string; loading?: boolean; msisdn?: string; id?: string;
+  middle?: string; fdnPage?: string; fdnSearch?: string; fulizaOptIn?: string; mshwari?: string; mshwariSavings?: string; mshwariFee?: string; fuliza?: string; loading?: boolean; airtime?: string; msisdn?: string; id?: string;
 }
 
 export function view360Page(o: PageOptions = {}): string {
@@ -25,6 +25,10 @@ export function view360Page(o: PageOptions = {}): string {
     <section><div><p>M-PESA Details</p><p>Personal and Pochi la Biashara Details</p></div>
       ${pair('M-PESA Name', o.loading ? 'Not Registered' : 'SOMEONE ELSE', 'div')}${pair('ID Number', o.loading ? 'N/A' : '99999999', 'div')}
       ${pair('Registration Date', o.loading ? 'N/A' : '7/06/2020', 'div')}${pair('M-PESA Personal Balance', o.loading ? 'N/A' : '1,540.75 KES', 'div')}
+    </section>
+    <section><p>Next Best Offer (NBO)</p><p>Airtime</p><p>999 KES</p></section>
+    <section><div><p>Balances</p><button>View All</button></div>
+      <div><div><p>Airtime</p><p>${o.loading ? '' : o.airtime ?? '60.40'} <span>KES</span></p></div><div><p>Bonga Points</p><p>777 <span>Points</span></p></div></div>
     </section>
     <section><p>M-PESA Recent Transactions</p><p>SECRETTXN Ksh 777</p></section>
     <section>

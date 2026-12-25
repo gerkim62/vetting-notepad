@@ -110,6 +110,9 @@ export function readView360(doc: Document): V360Snapshot | null {
   put('yob', dob.match(/\b(?:19|20)\d\d\b/)?.[0] ?? '');
 
   put('lineRegDate', valueOf(doc, 'Activation Date'));
+  // Only from its own card, because offers on the page are called "Airtime" too. While it loads there is no number yet.
+  const airtime = valueOf(card(doc, 'Balances', 'Airtime'), 'Airtime');
+  if (toAmount(airtime) !== null) put('airtimeBalance', airtime);
   const mpesa = card(doc, 'M-PESA Details', 'M-PESA Personal Balance');
   put('mpesaBalance', valueOf(mpesa, 'M-PESA Personal Balance'));
   put('mpesaRegDate', valueOf(mpesa, 'Registration Date'));
@@ -193,7 +196,7 @@ export function hintText(key: string, ref: V360Ref | null, index = 0): string {
   if (!ref) return '';
   if (k === 'fdns') return ref.values[index] ? `0${ref.values[index]}` : '';
   const value = ref.values[0] ?? '';
-  if (k.endsWith('Limit') && toAmount(value) === 0) return '0';
+  if ((k.endsWith('Limit') || k === 'airtimeBalance') && toAmount(value) === 0) return '0';
   if (k === 'lineRegDate' || k === 'mpesaRegDate') {
     const [year, month] = monthYear(value)?.split('-') ?? [];
     return year && month ? `${MONTH_NAMES[Number(month) - 1]} ${year}` : '';
@@ -246,6 +249,8 @@ const MATCHERS: Record<string, Matcher> = {
   yob: same(s => s.match(/\b(?:19|20)\d\d\b/)?.[0] ?? null),
   fdns: phone,
   mpesaBalance: amount(balanceMargin),
+  // SAKA gives no margin for airtime, so another amount is left to the agent.
+  airtimeBalance: (typed, actual) => amount(() => 0)(typed, actual) || null,
   fulizaLimit: amount(() => 0), mshwariLimit: amount(() => 0), kcbLimit: amount(() => 0),
   lineRegDate: same(monthYear), mpesaRegDate: same(monthYear),
 };

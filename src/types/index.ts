@@ -75,7 +75,7 @@ export interface VettingDiyAction {
 export interface ContactSmsSettings {
   sms: string;
   /** Says what the contacts are for while none is saved. */
-  hint?: string;
+  about?: string;
   name: string;
   phone: string;
   code: string;

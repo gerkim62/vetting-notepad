@@ -94,6 +94,13 @@ describe('automatic pass and fail', () => {
     expect([at('20000', '22000'), at('20000', '22100'), at('0', '5')]).toEqual(['passed', 'failed', 'failed']);
   });
 
+  it('reads airtime from its own card, and never fails an answer to it', () => {
+    expect(read().refs.airtimeBalance).toEqual({ values: ['60.40 KES'], complete: true, available: true });
+    expect(read({ loading: true }).refs.airtimeBalance).toBeUndefined();
+    expect(read({ airtime: '0.00' }).refs.airtimeBalance!.values).toEqual(['0.00 KES']);
+    expect([check('airtimeBalance', '60'), check('airtimeBalance', '75')]).toEqual(['passed', null]);
+  });
+
   it('needs exact limits but lets the customer leave out cents', () => {
     expect(check('fulizaLimit', '1500')).toBe('passed');
     expect(check('fulizaLimit', '1510')).toBe('failed');

@@ -8,8 +8,8 @@ import { escapeHtml } from './utils.js';
 interface SayAction { label: string; run: () => void }
 
 export interface ContactsDeps {
-  /** A word or two under "New contact" while nothing is saved. */
-  hint: () => string;
+  /** Says what the contacts are for, while nothing is saved. */
+  about: () => string;
   load: () => Promise<ContactBook>;
   save: (book: ContactBook) => Promise<unknown>;
   /** The code belongs to the customer, so it is kept with the customer's details and not here. */
@@ -34,10 +34,10 @@ const HTML = `
     <div id="ctList"></div>
   </div>
   <form class="ct-dock" id="ctDock" hidden>
-    <div class="ct-who"><b id="ctTitle"></b><small id="ctNumber"></small><button type="button" id="ctClose" aria-label="Close">${renderIcon('X', { size: 16 })}</button></div>
-    ${box('ctName', 'Organization', 'Organization')}
+    <div class="ct-who"><span><b id="ctTitle"></b><small id="ctNumber"></small></span><button type="button" id="ctClose" aria-label="Close">${renderIcon('X', { size: 16 })}</button></div>
+    <div class="ct-group">${box('ctName', 'Organization', 'Organization')}
     ${box('ctPhone', 'Phone', 'Phone', 'inputmode="tel"')}
-    ${box('ctCode', 'Transaction code', 'Txn code', 'maxlength="10"')}
+    ${box('ctCode', 'M-PESA code', 'M-PESA code', 'maxlength="10"')}</div>
     <div class="ct-end">
       <button type="button" class="ct-link" id="ctEdit">Edit</button>
       <button type="button" class="ct-link" id="ctRemove">Remove</button>
@@ -45,7 +45,7 @@ const HTML = `
     </div>
   </form>`;
 
-/** The saved contacts of one type: pick an organization, add the transaction code, copy the SMS. */
+/** The saved contacts of one type: pick an organization, add the M-PESA code, copy the SMS. */
 export class ContactsView {
   private book = emptyBook();
   private mode: Mode = 'pick';
@@ -92,7 +92,7 @@ export class ContactsView {
 
   submit(): void {
     if (this.dock.hidden) this.deps.say('Pick an organization first');
-    else if (this.go.disabled) this.deps.say(this.hasDetails() ? 'Add the transaction code' : 'Add the organization and phone');
+    else if (this.go.disabled) this.deps.say(this.hasDetails() ? 'Add the M-PESA code' : 'Add the organization and phone');
     else this.dock.requestSubmit();
   }
 
@@ -100,7 +100,7 @@ export class ContactsView {
   takeCode(text: string): boolean {
     const code = findCode(text);
     if (!code) {
-      this.deps.say('No transaction code in what you copied');
+      this.deps.say('No M-PESA code in what you copied');
       return false;
     }
     this.code.value = code;
@@ -203,29 +203,27 @@ export class ContactsView {
       return `<span class="ct-av${text.length > 3 ? ' long' : ''}" style="--h:${c.hue}" aria-hidden="true">${escapeHtml(text)}</span>`;
     };
     const sel = (on: boolean) => (on ? ' sel' : '');
-    const row = (c: Contact, i: number) => `<button type="button" class="${query && i === this.marked ? 'cur' : ''}${sel(c.id === this.currentId)}" data-contact="${escapeHtml(c.id)}">${circle(c)}<b>${escapeHtml(c.name)}</b><span>${escapeHtml(c.phone)}</span></button>`;
+    const row = (c: Contact, i: number) => `<button type="button" class="${query && i === this.marked ? 'cur' : ''}${sel(c.id === this.currentId)}" data-contact="${escapeHtml(c.id)}">${circle(c)}<span class="ct-text"><b>${escapeHtml(c.name)}</b><small>${escapeHtml(c.phone)}</small></span></button>`;
     const plus = `<span class="ct-plus">${renderIcon('Plus', { size: 18 })}</span>`;
     const list = this.el('ctList');
     if (query) {
       const found = findContacts(this.book, query);
       this.marked = Math.max(0, Math.min(this.marked, found.length - 1));
-      list.innerHTML = `<div class="ct-rows only">${found.map(row).join('') || `<button type="button">${plus}<b>Add ${escapeHtml(query)}</b></button>`}</div>`;
+      list.innerHTML = `<div class="ct-rows">${found.map(row).join('') || `<button type="button" class="ct-new">${plus}<b>Add ${escapeHtml(query)}</b></button>`}</div>`;
       return;
     }
     const first = this.book.contacts.length === 0;
     this.root.classList.toggle('first', first);
     if (first) {
-      list.innerHTML = `<button type="button" class="ct-first">${plus}<span><b>New contact</b><small></small></span></button>`;
-      const hint = list.querySelector('small');
-      if (hint) hint.textContent = this.deps.hint();
+      list.innerHTML = `<div class="ct-empty"><span class="ct-plus">${renderIcon('Users', { size: 26 })}</span><b>No contacts yet</b><small></small><button type="button">New contact</button></div>`;
+      const about = list.querySelector('small');
+      if (about) about.textContent = this.deps.about();
       return;
     }
     const others = otherContacts(this.book);
     const adding = this.mode === 'new' && !this.dock.hidden;
-    list.innerHTML = `<div class="ct-tiles">${topContacts(this.book).map(c =>
-      `<button type="button" class="${sel(c.id === this.currentId)}" data-contact="${escapeHtml(c.id)}">${circle(c)}<b>${escapeHtml(c.name)}</b></button>`).join('')
-      }<button type="button" class="${sel(adding)}">${plus}<b>New</b></button></div>${
-      others.length ? `<div class="ct-rows">${others.map(row).join('')}</div>` : ''}`;
+    list.innerHTML = `<div class="ct-rows">${topContacts(this.book).map(row).join('')}<button type="button" class="ct-new${sel(adding)}">${plus}<b>New contact</b></button></div>${
+      others.length ? `<h3>Others</h3><div class="ct-rows">${others.map(row).join('')}</div>` : ''}`;
   }
 
   private onSearchKey(e: KeyboardEvent): void {

@@ -4385,12 +4385,11 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
 }
 
 /* ==========================================================================
-   Saved contacts: one margin left and right, one corner radius
+   Saved contacts: grouped lists, and a card for the picked one
    ========================================================================== */
 .contacts-mode :is(#mainForm, .footer-bar) { display: none; }
 .contacts-view {
-  --g: 14px;
-  --r: 6px;
+  --r: 10px;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -4404,34 +4403,31 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
   font-family: inherit;
   cursor: pointer;
 }
+.contacts-view button:focus-visible { outline: 2px solid var(--saf-emerald); outline-offset: -2px; }
 .contacts-view input {
   width: 100%;
+  border: 0;
+  background: var(--bg-hover);
   font-family: inherit;
   color: var(--text-main);
   text-overflow: ellipsis;
 }
 .contacts-view input::placeholder { color: var(--text-muted); opacity: 1; }
-.contacts-view input:focus { outline: none; border-color: var(--saf-emerald); }
-.contacts-view b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.contacts-view input:focus { outline: none; }
 .ct-list {
   flex: 1;
   min-height: 0;
   overflow: auto;
   scrollbar-width: none;
-  padding: 12px var(--g);
+  padding: 8px;
 }
 .ct-search { position: relative; color: var(--text-muted); }
-.ct-search svg { position: absolute; left: 14px; top: 12px; pointer-events: none; }
-.ct-search input {
-  height: 40px;
-  padding: 0 14px 0 42px;
-  border: 1px solid transparent;
-  border-radius: var(--r);
-  background: var(--bg-hover);
-  font-size: 13.5px;
-}
+.ct-search svg { position: absolute; left: 12px; top: 10px; pointer-events: none; }
+.ct-search input { height: 36px; padding: 0 12px 0 36px; border-radius: 18px; font-size: 13px; }
+.contacts-view .ct-search input:focus { box-shadow: inset 0 0 0 1px var(--saf-emerald); }
+.ct-list h3 { margin: 10px 10px 4px; color: var(--text-muted); font-size: 11.5px; font-weight: 500; }
 .ct-av, .ct-plus {
-  --s: 44px;
+  --s: 30px;
   flex: none;
   width: var(--s);
   height: var(--s);
@@ -4446,148 +4442,118 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
   font-weight: 700;
 }
 .ct-av.long { font-size: calc(var(--s) * .25); }
-.ct-plus { border: 1.5px dashed var(--saf-emerald); color: var(--saf-emerald); }
-.ct-tiles {
+.ct-plus { background: var(--saf-emerald-soft); color: var(--saf-emerald); }
+.ct-rows {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
   margin-top: 8px;
-}
-.ct-tiles button {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 4px;
+  overflow: hidden;
   border-radius: var(--r);
 }
-.ct-tiles b { max-width: 100%; font-size: 12.5px; font-weight: 600; }
-.ct-rows { display: grid; grid-template-columns: minmax(0, 1fr); margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border-line); }
-.ct-rows.only { border: 0; padding-top: 0; }
-.ct-rows button {
+h3 + .ct-rows { margin-top: 0; }
+.contacts-view .ct-rows button {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
-  height: 44px;
-  padding: 0 6px;
-  border-radius: var(--r);
+  min-height: 46px;
+  padding: 6px 10px;
+  background: var(--bg-hover);
   text-align: left;
 }
-.ct-rows :is(.ct-av, .ct-plus) { --s: 32px; }
-.ct-rows b { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 600; }
-.ct-rows span:last-child { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
-.contacts-view :is(.ct-tiles, .ct-rows) button:is(:hover, .cur) { background: var(--bg-hover); }
-.contacts-view :is(.ct-tiles, .ct-rows) button.sel {
-  background: var(--saf-emerald-soft);
-  box-shadow: inset 0 0 0 1.5px var(--saf-emerald);
-}
-.contacts-view .ct-link[hidden] + .ct-link[hidden] + .ct-go { grid-column: 1 / -1; }
-/* Nothing saved yet: one row, where the contacts will be, and nothing to search. */
+.contacts-view .ct-rows button:is(:hover, .cur) { background: var(--row-over); }
+.contacts-view .ct-rows button.sel { background: var(--row); }
+.ct-rows b { min-width: 0; font-size: 13px; font-weight: 500; line-height: 1.25; overflow-wrap: anywhere; }
+.ct-new b { color: var(--saf-emerald); }
+.ct-text { flex: 1; min-width: 0; }
+.ct-text :is(b, small) { display: block; }
+.ct-text small { margin-top: 1px; }
+:is(.ct-text, .ct-who) small { color: var(--text-muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+/* Nothing saved yet: says what this is for, in the middle, and there is nothing to search. */
 .contacts-view.first .ct-search { display: none; }
-.contacts-view .ct-first {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  text-align: left;
-  border-radius: var(--r);
-}
-.ct-first .ct-plus { flex: none; margin: 0; }
-.ct-first b, .ct-first small { display: block; }
-.ct-first b { font-size: 14px; font-weight: 600; }
-.ct-first small { margin-top: 2px; font-size: 12px; color: var(--text-muted); }
-.contacts-view .ct-first:hover .ct-plus { background: var(--saf-emerald-soft); }
+.contacts-view.first .ct-list { display: grid; align-items: safe center; }
+.ct-empty { display: grid; justify-items: center; padding: 8px 20px; text-align: center; }
+.ct-empty .ct-plus { --s: 56px; }
+.ct-empty b { margin-top: 12px; font-size: 15px; font-weight: 600; }
+.ct-empty small { max-width: 220px; margin-top: 4px; color: var(--text-muted); font-size: 12px; line-height: 1.4; text-wrap: balance; }
+.contacts-view .ct-empty button { height: 34px; margin-top: 16px; padding: 0 20px; border-radius: 17px; background: var(--saf-emerald); color: var(--saf-emerald-ink); font-size: 13px; font-weight: 600; }
+.contacts-view .ct-empty button:hover { background: var(--saf-emerald-hover); }
+/* The card is open then, so the button has done its work. */
+.contacts-view:has(.ct-dock:not([hidden])) .ct-empty button { visibility: hidden; }
 .ct-dock {
   flex: none;
   display: grid;
   /* Never wider than the window, however long the name is. */
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-  padding: 14px var(--g);
-  border-top: 1px solid var(--border-line);
-  background: var(--bg-panel-alt);
+  gap: 8px;
+  margin: 0 6px 6px;
+  padding: 10px;
+  border-radius: 18px;
+  background: var(--bg-panel);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text-main) 9%, transparent), 0 6px 24px rgba(0, 0, 0, 0.22);
 }
-.ct-who { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 20px; }
-.contacts-view .ct-who b {
-  flex: 1;
-  min-width: 0;
+.ct-who { display: flex; align-items: center; gap: 8px; min-height: 30px; padding-left: 6px; }
+.ct-who > span { flex: 1; min-width: 0; }
+.ct-who b {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  font-size: 15px;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
   line-height: 1.25;
-  white-space: normal;
   overflow-wrap: anywhere;
 }
-/* The cross itself ends at the shared right edge. */
-.ct-who button { flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin: -4px -6px -4px 0; border-radius: var(--r); }
-.contacts-view .ct-who button { color: var(--text-muted); }
-.contacts-view .ct-who button:hover { background: var(--bg-hover); color: var(--text-main); }
-.ct-who small { flex: none; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.ct-who small { display: block; }
+.contacts-view .ct-who button { flex: none; align-self: start; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--bg-hover); color: var(--text-muted); }
+.contacts-view .ct-who button:hover { background: var(--tile); color: var(--text-main); }
+.ct-group { display: grid; gap: 1px; overflow: hidden; border-radius: var(--r); }
 .ct-box { position: relative; }
-.ct-box input {
-  height: 48px;
-  padding: 0 48px 0 13px;
-  border: 1px dashed color-mix(in srgb, var(--text-muted) 45%, transparent);
-  border-radius: var(--r);
-  background: var(--bg-panel);
-  font-size: 16px;
-  font-weight: 600;
-}
-#ctCode { font-size: 19px; letter-spacing: .09em; text-transform: uppercase; }
+.ct-box input { height: 40px; padding: 0 44px 0 12px; font-size: 14px; font-weight: 500; }
+.ct-box:focus-within input { background: var(--row-over); }
+#ctCode { font-size: 17px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
 /* Same size as the hint while empty, so that the hint sits in the middle. */
 .ct-box input:placeholder-shown, #ctCode:placeholder-shown {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
 }
-.ct-box button {
-  position: absolute;
-  right: 4px;
-  top: 4px;
-  width: 40px;
-  height: 40px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--r);
-}
-.contacts-view .ct-box button { color: var(--text-muted); }
-.contacts-view .ct-box button:hover { background: var(--bg-hover); color: var(--saf-emerald); }
-.ct-end { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
-.contacts-view .ct-link { justify-self: start; height: 40px; padding: 0 10px 0 0; font-size: 12.5px; font-weight: 500; color: var(--text-muted); }
-.contacts-view .ct-link:hover { color: var(--text-main); }
+.contacts-view .ct-box button { position: absolute; right: 0; top: 0; width: 42px; height: 40px; display: grid; place-items: center; color: var(--text-muted); }
+.contacts-view .ct-box button:hover { background: var(--row); color: var(--saf-emerald); }
+.ct-end { display: flex; overflow: hidden; border-radius: 17px; }
+.contacts-view .ct-link { flex: 0 0 76px; height: 34px; background: var(--bg-hover); color: var(--text-muted); font-size: 12.5px; font-weight: 500; }
+.contacts-view .ct-link:hover { background: var(--tile); color: var(--text-main); }
 .contacts-view .ct-go {
-  grid-column: 2;
-  height: 40px;
+  flex: 1;
+  height: 34px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  border: 1px solid var(--border-line);
-  border-radius: var(--r);
-  background: var(--bg-hover);
-  font-size: 14px;
-  font-weight: 700;
+  background: var(--saf-emerald);
+  color: var(--saf-emerald-ink);
+  font-size: 13px;
+  font-weight: 600;
   white-space: nowrap;
 }
-.contacts-view .ct-go:hover:not(:disabled) { border-color: var(--saf-emerald); }
-.contacts-view .ct-go:disabled { color: var(--text-dim); cursor: default; }
-.contacts-view .ct-go.done { color: var(--saf-emerald); border-color: var(--saf-emerald); }
-.ct-go:not(.done) svg:nth-of-type(2), .ct-go.done svg:nth-of-type(1) { display: none; }
+.contacts-view .ct-go:hover:not(:disabled) { background: var(--saf-emerald-hover); }
+.contacts-view .ct-go:disabled { background: var(--bg-hover); color: var(--text-dim); cursor: default; }
+.ct-link:not([hidden]) ~ .ct-go:disabled { box-shadow: inset 1px 0 var(--border-line); }
+.contacts-view .ct-go.done { background: var(--saf-emerald-soft); color: var(--saf-emerald); }
+.ct-go:not(.done) svg:nth-of-type(2), .ct-go.done svg:nth-of-type(1), #ctRemove:not([hidden]) ~ .ct-go svg { display: none; }
 
 @media (max-width: 260px) {
-  .ct-box input { padding: 0 42px 0 10px; }
-  .ct-box button { right: 1px; }
   /* Small enough to show all ten characters. */
-  #ctCode:not(:placeholder-shown) { font-size: 15px; letter-spacing: .02em; }
-  .ct-end { grid-template-columns: auto 1fr; }
-  .contacts-view .ct-go { font-size: 13px; gap: 6px; }
+  #ctCode:not(:placeholder-shown) { font-size: 15px; letter-spacing: .04em; }
+  .contacts-view .ct-link { flex-basis: 62px; }
 }
 
 /* The buttons are in the dock here. */
 .contacts-mode:not(.notes-open) .msg-line { bottom: var(--dock, 0); }
+/* Just above the card, and shaped like it. */
+.contacts-mode.dock-open:not(.notes-open) .msg-line { left: 6px; right: 6px; bottom: calc(var(--dock, 0px) + 12px); border: 0; border-radius: 12px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--text-main) 9%, transparent), 0 6px 18px rgba(0, 0, 0, 0.22); }
 .contacts-mode.dock-open .quick-dock { visibility: hidden; }
 
 /* My stats */

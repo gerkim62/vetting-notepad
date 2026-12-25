@@ -1106,7 +1106,7 @@ describe('saved contacts in place of the questions', () => {
   const settle = () => new Promise(r => setTimeout(r, 25));
   const type = (id: string, value: string) => { el(id).value = value; el(id).dispatchEvent(new Event('input', { bubbles: true })); };
   const press = (id: string, key: string) => el(id).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
-  const pick = (name: string) => [...document.querySelectorAll<HTMLElement>('#ctList button')].find(b => b.querySelector('b')?.textContent === name || (name === 'New' && b.className === 'ct-first'))!.click();
+  const pick = (name: string) => [...document.querySelectorAll<HTMLElement>('#ctList button')].find(b => (b.querySelector('b') ?? b).textContent === (name === 'New' ? 'New contact' : name))!.click();
   const go = async () => { el('ctDock').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await settle(); };
   const pasteBtn2 = async (id: string, text: string) => { setClipboard(text, t => copied.push(t)); document.querySelector<HTMLElement>(`[data-paste="${id}"]`)!.click(); await settle(); };
   const saved = async () => (await chrome.storage.local.get('vpad.contacts') as Record<string, Record<string, { contacts: { name: string; phone: string; uses: number }[] }>>)['vpad.contacts']!.paybill_reversal!.contacts;
@@ -1122,14 +1122,15 @@ describe('saved contacts in place of the questions', () => {
   afterAll(() => openType('SIM Swap'));
 
   it('starts empty, and saves and copies in one go', async () => {
-    expect([texts('b'), texts('.ct-first small'), el('contactsView').hidden]).toEqual([['New contact'], ['Paybill'], false]);
+    expect([texts('b'), texts('button'), el('contactsView').hidden]).toEqual([['No contacts yet'], ['New contact'], false]);
+    expect(texts('small')[0]!.replace('\u2060', '')).toBe('Save an organization’s name and phone. Then paste a customer’s M-PESA code to copy their reversal SMS.');
     pick('New');
     expect(el('ctDock').hidden).toBe(false);
     el('ctClose').click();
     expect(el('ctDock').hidden).toBe(true);
     await add('KPLC', '0700 000 001', 'tln4ab12cd');
     expect(copied).toEqual(['Jambo, kindly contact KPLC on 0700000001 for reversal request of transaction TLN4AB12CD. Thank you.']);
-    expect([el('ctGoText').textContent, el('ctTitle').textContent, el('ctNumber').textContent, texts('.ct-tiles b')]).toEqual(['Copied', 'KPLC', '0700000001', ['KPLC', 'New']]);
+    expect([el('ctGoText').textContent, el('ctTitle').textContent, el('ctNumber').textContent, texts('.ct-rows b')]).toEqual(['Copied', 'KPLC', '0700000001', ['KPLC', 'New contact']]);
     expect(await saved()).toMatchObject([{ name: 'KPLC', phone: '0700000001', uses: 1 }]);
   });
 
@@ -1154,7 +1155,7 @@ describe('saved contacts in place of the questions', () => {
     await pasteBtn2('ctCode', 'TLN9XY34ZQ Confirmed. Ksh500.00 sent to SOME ORG for account 12');
     expect(el('ctCode').value).toBe('TLN9XY34ZQ');
     await pasteBtn2('ctCode', 'no code in here');
-    expect([el('ctCode').value, message()]).toEqual(['TLN9XY34ZQ', 'No transaction code in what you copied']);
+    expect([el('ctCode').value, message()]).toEqual(['TLN9XY34ZQ', 'No M-PESA code in what you copied']);
     pick('New');
     await pasteBtn2('ctPhone', 'hello');
     expect([el('ctPhone').value, message()]).toEqual(['', 'Not a phone number']);
@@ -1195,10 +1196,10 @@ describe('saved contacts in place of the questions', () => {
     expect([message(), (await saved()).length]).toEqual(['KPLC is already saved', 2]);
     el('ctRemove').click();
     await settle();
-    expect([texts('.ct-tiles b'), message()]).toEqual([['KPLC', 'New'], 'NCBA removed']);
+    expect([texts('.ct-rows b'), message()]).toEqual([['KPLC', 'New contact'], 'NCBA removed']);
     act('Undo');
     await settle();
-    expect(texts('.ct-tiles b')).toEqual(['KPLC', 'NCBA', 'New']);
+    expect(texts('.ct-rows b')).toEqual(['KPLC', 'NCBA', 'New contact']);
   });
 
   it('searches with the keyboard, and offers to add what is not there', () => {

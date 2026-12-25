@@ -176,10 +176,21 @@ it('turns a saved Paybill type into contacts, and deletes only its old fields', 
 it('adds a new contacts setting to a saved type and keeps the rest', () => {
   const saved = defaults();
   const mine = saved.find(t => t.contacts)!;
-  delete mine.contacts!.hint;
+  delete mine.contacts!.about;
   mine.contacts!.sms = 'my_sms';
   expect(upgradeTypes(saved, defaults(), 12)).toBe(true);
-  expect(mine.contacts).toMatchObject({ sms: 'my_sms', hint: 'Paybill' });
+  expect(mine.contacts).toMatchObject({ sms: 'my_sms', about: expect.stringContaining('reversal SMS') });
+});
+
+it('version 23 connects airtime to View 360, and says what the Paybill contacts are for', () => {
+  const saved = defaults();
+  const airtime = () => saved.flatMap(t => t.optional).filter(f => f.id.endsWith('_airtime_bal'));
+  for (const f of airtime()) delete f.v360;
+  const contacts = saved.find(t => t.contacts)!.contacts!;
+  delete contacts.about;
+  expect(upgradeTypes(saved, defaults(), 22)).toBe(true);
+  expect(airtime().map(f => f.v360)).toEqual(Array(4).fill('airtimeBalance'));
+  expect(saved.find(t => t.contacts)!.contacts!.about).toBeTruthy();
 });
 
 it('version 14 takes Location Blank out of saved types', () => {
