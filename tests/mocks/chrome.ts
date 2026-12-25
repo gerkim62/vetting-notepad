@@ -48,7 +48,7 @@ const storageMemory: Record<string, any> = {};
     download: vi.fn().mockResolvedValue(123)
   },
   runtime: {
-    getManifest: vi.fn(() => ({ version: '4.2.0' })),
+    getManifest: vi.fn(() => ({ version: '4.2.1' })),
     getURL: vi.fn((path: string) => `chrome-extension://mock-id/${path}`),
     lastError: null
   }
