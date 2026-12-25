@@ -132,6 +132,7 @@ export class SmartCallPad {
   private readonly rowsBox: HTMLElement;
   private readonly linesBox: HTMLElement;
   private readonly tabs: HTMLElement;
+  private readonly newBtn: HTMLButtonElement;
   private readonly wrapBtn: HTMLElement;
   /** The text of the open pad is the one in the text box. */
   private pads: string[];
@@ -151,13 +152,16 @@ export class SmartCallPad {
     this.container.innerHTML = `
       <div class="callpad-header">
         <div class="callpad-tabs" role="group" aria-label="Callpads"></div>
-        <button type="button" class="callpad-btn callpad-btn-icon callpad-wrap-btn" id="callpadWrapBtn" title="Show long lines in full" aria-label="Show long lines in full">${renderIcon('TextWrap', { size: 12 })}</button>
-        <button type="button" class="callpad-btn callpad-btn-icon callpad-btn-trash" id="callpadBtnClear">${renderIcon('Trash2', { size: 12 })}</button>
-        <button type="button" class="callpad-btn callpad-btn-primary" id="callpadBtnCopyAll"></button>
-        <button type="button" class="callpad-btn callpad-btn-icon" id="callpadBtnClose" title="Close (Esc)" aria-label="Close Callpad">${renderIcon('X', { size: 12 })}</button>
+        <button type="button" class="callpad-btn callpad-new" title="New Callpad" aria-label="New Callpad">${renderIcon('Plus', { size: 14 })}</button>
+        <button type="button" class="callpad-btn" id="callpadBtnClose" title="Close (Esc)" aria-label="Close Callpad">${renderIcon('X', { size: 14 })}</button>
       </div>
       <div class="callpad-lines" id="callpadLines">
-        <div class="callpad-sheet"><div class="callpad-rows"></div><textarea aria-label="Callpad" spellcheck="false"></textarea></div>
+        <div class="callpad-sheet"><div class="callpad-rows"></div><textarea aria-label="Callpad" placeholder="Type or paste here" spellcheck="false"></textarea></div>
+      </div>
+      <div class="callpad-footer">
+        <button type="button" class="callpad-btn callpad-btn-trash" id="callpadBtnClear">${renderIcon('Trash2', { size: 14 })}</button>
+        <button type="button" class="callpad-btn callpad-wrap-btn" id="callpadWrapBtn" title="Show long lines in full" aria-label="Show long lines in full">${renderIcon('TextWrap', { size: 14 })}</button>
+        <button type="button" class="callpad-copy" id="callpadBtnCopyAll"></button>
       </div>`;
     const find = <T extends HTMLElement>(selector: string, type: new () => T): T => {
       const el = this.container.querySelector(selector);
@@ -169,6 +173,7 @@ export class SmartCallPad {
     this.linesBox = find('#callpadLines', HTMLElement);
     this.tabs = find('.callpad-tabs', HTMLElement);
     find('#callpadBtnClose', HTMLElement).addEventListener('click', () => options.onClose?.());
+    this.newBtn = find('.callpad-new', HTMLButtonElement);
     this.wrapBtn = find('#callpadWrapBtn', HTMLElement);
     this.clearBtn = find('#callpadBtnClear', HTMLElement);
     this.copyBtn = find('#callpadBtnCopyAll', HTMLButtonElement);
@@ -211,8 +216,11 @@ export class SmartCallPad {
     this.tabs.addEventListener('click', e => {
       const tab = e.target instanceof Element ? e.target.closest('button') : null;
       if (!tab) return;
-      if (tab.dataset.pad === undefined) this.addPad();
-      else this.show(Number(tab.dataset.pad));
+      this.show(Number(tab.dataset.pad));
+      this.focusEnd();
+    });
+    this.newBtn.addEventListener('click', () => {
+      this.addPad();
       this.focusEnd();
     });
     this.wrapBtn.addEventListener('click', () => {
@@ -279,21 +287,18 @@ export class SmartCallPad {
       const tab = document.createElement('button');
       tab.type = 'button';
       tab.dataset.pad = String(i);
-      tab.textContent = String(i + 1);
+      // A lone 1 says nothing.
+      tab.textContent = pads.length > 1 ? String(i + 1) : 'Callpad';
       tab.title = pad.split('\n').find(line => line.trim())?.slice(0, 60) ?? 'Empty';
       tab.setAttribute('aria-label', `Callpad ${i + 1}`);
       tab.setAttribute('aria-pressed', String(i === this.openPad));
       tab.classList.toggle('has', pad.trim() !== '');
       return tab;
     }));
-    const more = document.createElement('button');
-    more.type = 'button';
-    more.className = 'callpad-new';
-    more.title = 'New Callpad';
-    more.setAttribute('aria-label', 'New Callpad');
-    more.innerHTML = renderIcon('Plus', { size: 12 });
-    more.disabled = pads.length >= MAX_PADS && pads.every(pad => pad.trim());
-    this.tabs.append(more);
+    this.tabs.classList.toggle('single', pads.length < 2);
+    this.tabs.style.setProperty('--n', String(pads.length));
+    this.tabs.style.setProperty('--at', String(this.openPad));
+    this.newBtn.disabled = pads.length >= MAX_PADS && pads.every(pad => pad.trim());
     const open = this.tabs.children[this.openPad];
     if (focused && open instanceof HTMLElement) open.focus();
   }

@@ -45,8 +45,11 @@ export class NotesBox {
     // Keeps the focus where it is, so that the list does not close before the click.
     toggle.addEventListener('mousedown', e => e.preventDefault());
     toggle.addEventListener('click', () => {
-      if (this.isOpen) this.close();
-      else this.focus();
+      if (this.isOpen) {
+        this.close();
+        // Otherwise the name stays highlighted.
+        input.blur();
+      } else this.focus();
     });
     input.addEventListener('focus', () => input.select());
     input.addEventListener('input', () => {
@@ -129,7 +132,7 @@ export class NotesBox {
       const isCurrent = row.note === current();
       const name = escapeHtml(row.name);
       return `<div class="nb-row${isCurrent ? ' on' : ''}" ${at} role="option" aria-selected="${isCurrent}">
-        <button type="button" tabindex="-1"><b>${this.highlight(row.name)}</b><small>${this.highlight(row.preview)}</small></button>
+        <button type="button" tabindex="-1"><b>${this.highlight(row.name)}</b><small>${this.highlight(row.preview)}</small></button>${isCurrent ? renderIcon('Check', { size: 13, strokeWidth: 2.6 }) : ''}
         <time>${editedShort(row.note.updatedAt)}</time>
         <span class="nb-acts"><button type="button" data-act="rename" title="Rename" aria-label="Rename ${name}">${renderIcon('Pencil', { size: 14 })}</button>
         <button type="button" data-act="remove" title="Delete" aria-label="Delete ${name}">${renderIcon('Trash2', { size: 14 })}</button></span></div>`;

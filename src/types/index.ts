@@ -175,8 +175,9 @@ export interface QuickNotesConfig {
   /** The choices at the top, which are added to every note. `start` is 'sent', 'educated' or ''. */
   extras: { id: string; name: string; start: string }[];
   /** `label` is what the button says when the whole note is too long for it. */
+  /** `without` names the choices at the top that this note never mentions, by their ids. */
   /** `id` and `name` are for My stats, where notes with the same id are one. */
-  notes: { id: string; name: string; text: string; label?: string; sla?: string }[];
+  notes: { id: string; name: string; text: string; label?: string; sla?: string; without?: string[] }[];
   /** The guides under their headings. */
   groups: { title: string; guides: QuickGuide[] }[];
 }

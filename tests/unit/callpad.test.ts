@@ -224,7 +224,9 @@ describe('Smart CallPad Component & Helpers', () => {
 
     it('keeps several pads apart', () => {
       make(['first']);
+      expect(tabs().map(b => b.textContent)).toEqual(['Callpad']);
       add().click();
+      expect(tabs().map(b => b.textContent)).toEqual(['1', '2']);
       expect([tabs().length, open(), box().value, document.activeElement === box()]).toEqual([2, 1, '', true]);
       type('second\nmore');
       tabs()[0]!.click();

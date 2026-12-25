@@ -3474,19 +3474,48 @@
         "id": "reversal_initiated",
         "name": "Reversal initiated",
         "text": "Reversal initiated",
-        "sla": "72h"
+        "sla": "72h",
+        "without": [
+          "diy"
+        ]
       },
       {
         "id": "sr_raised",
         "name": "SR raised",
         "text": "SR raised",
-        "sla": "72h"
+        "sla": "72h",
+        "without": [
+          "diy"
+        ]
       },
       {
         "id": "sr_raised",
         "name": "SR raised",
         "text": "SR raised",
-        "sla": "168h"
+        "sla": "168h",
+        "without": [
+          "diy"
+        ]
+      },
+      {
+        "id": "reversal_patient",
+        "name": "Reversal: be patient",
+        "text": "Advised to be patient",
+        "label": "Reversal: be patient",
+        "without": [
+          "diy",
+          "hakikisha"
+        ]
+      },
+      {
+        "id": "reversal_await_call",
+        "name": "Reversal: await call",
+        "text": "Advised to await a call from Safaricom",
+        "label": "Reversal: await call",
+        "without": [
+          "diy",
+          "hakikisha"
+        ]
       },
       {
         "id": "report_police",

@@ -206,24 +206,21 @@
       <!-- Sub-view: Notes Screen -->
       <div class="view-sub" id="notesView" style="display:none;">
         <div class="view-header">
-          <button type="button" class="notes-back" id="btnBackNotes" title="Close Notes (Esc)">
-            <i data-lucide="chevron-left" style="width:15px;height:15px;"></i>
-            <span>Back</span>
+          <button type="button" class="notes-btn" id="btnBackNotes" title="Back (Esc)" aria-label="Back">
+            <i data-lucide="chevron-left" style="width:16px;height:16px;"></i>
           </button>
           <div class="nb" id="notesBox"></div>
-          <button type="button" class="notes-new" id="btnNewNote" title="New note">
-            <i data-lucide="plus" style="width:13px;height:13px;"></i>
-            <span>New</span>
+          <button type="button" class="notes-btn" id="btnNewNote" title="New note" aria-label="New note">
+            <i data-lucide="plus" style="width:14px;height:14px;"></i>
           </button>
         </div>
-        <div class="note-edited" id="noteEdited"></div>
         <div class="note-text" id="noteQuillMount"></div>
+        <div class="note-edited" id="noteEdited"></div>
         <div class="note-bar" id="noteBar">
           <div class="note-formats" id="noteFormats" role="group" aria-label="Formatting">
             <button type="button" data-format="bold" title="Bold (Ctrl+B)" aria-label="Bold (Ctrl+B)" aria-pressed="false"><b>B</b></button>
             <button type="button" data-format="italic" title="Italic (Ctrl+I)" aria-label="Italic (Ctrl+I)" aria-pressed="false"><i>I</i></button>
             <button type="button" data-format="underline" title="Underline (Ctrl+U)" aria-label="Underline (Ctrl+U)" aria-pressed="false"><u>U</u></button>
-            <span></span>
             <button type="button" data-format="bullet" title="Bullets" aria-label="Bullets" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg></button>
             <button type="button" data-format="ordered" title="Numbers" aria-label="Numbers" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 6h10M10 12h10M10 18h10M4 5l1.5-1v5M4 15.5c.3-1.3 2.6-1.3 2.6.2 0 1-2.6 2-2.6 3.3h2.7"/></svg></button>
           </div>

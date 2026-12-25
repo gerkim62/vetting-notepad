@@ -32,8 +32,8 @@ export function readChoices(config: QuickNotesConfig, saved: unknown): Choices {
 }
 
 /** What the top row adds to a note: ". DIY sent, educated on Hakikisha". */
-export function noteEnding(config: QuickNotesConfig, choices: Choices): string {
-  const names = (choice: Choice) => config.extras.filter(x => choices[x.id] === choice).map(x => x.name).join(' and ');
+export function noteEnding(config: QuickNotesConfig, choices: Choices, without: string[] = []): string {
+  const names = (choice: Choice) => config.extras.filter(x => choices[x.id] === choice && !without.includes(x.id)).map(x => x.name).join(' and ');
   const sent = names('sent');
   const educated = names('educated');
   if (sent && educated) return `. ${sent} sent, educated on ${educated}`;
@@ -114,8 +114,9 @@ export class QuickNotes {
         `<button type="button" data-note="${i}">${escapeHtml(n.label ?? n.text)}${n.sla ? `<span>${escapeHtml(n.sla)}</span>` : ''}</button>`).join('')}</div>
       ${config.groups.map(({ title, guides }) => `<h3>${escapeHtml(title)}</h3><div class="qn-guides">${guides.map(g => {
         const i = this.guides.indexOf(g);
-        return `<div class="qn-guide"><button type="button" class="qn-name" data-guide="${i}">${escapeHtml(g.title)}</button>` +
-          `<button type="button" class="qn-sms" data-sms="${i}" aria-label="Copy ${escapeHtml(g.title)} SMS">SMS</button></div>`;
+        const name = escapeHtml(g.title);
+        return `<div><button type="button" class="qn-sms" data-sms="${i}" aria-label="Copy ${name} SMS">${name}<span></span></button>` +
+          `<button type="button" class="qn-note" data-guide="${i}" aria-label="Copy ${name} note"><span>Note</span></button></div>`;
       }).join('')}</div>`).join('')}`;
     root.tabIndex = -1;
     root.replaceChildren(this.form, list);
@@ -172,9 +173,17 @@ export class QuickNotes {
     this.root.querySelector('.copied')?.classList.remove('copied');
     this.ask(null);
     this.smsCopied.clear();
-    for (const b of this.root.querySelectorAll('.qn-sms')) {
-      b.textContent = 'SMS';
-      b.classList.remove('done');
+    this.showGuides();
+  }
+
+  /** Ticks what was sent, and points to the note about it. */
+  private showGuides(): void {
+    for (const b of this.root.querySelectorAll<HTMLElement>('.qn-sms')) {
+      const guide = this.guides[Number(b.dataset.sms)];
+      const isSent = guide !== undefined && this.smsCopied.has(guide);
+      b.parentElement?.classList.toggle('sent', isSent);
+      const label = b.querySelector('span');
+      if (label) label.innerHTML = isSent ? renderIcon('Check', { size: 14, strokeWidth: 2.6 }) : 'SMS';
     }
   }
 
@@ -200,11 +209,11 @@ export class QuickNotes {
     }
   }
 
-  /** The note a button copies, or for an SMS button its message. '' for any other button. */
+  /** The note or the SMS a button copies. '' for any other button. */
   private textOf(button: HTMLElement | null | undefined): string {
     const { note, guide, sms } = button?.dataset ?? {};
     const picked = this.config.notes[Number(note)];
-    if (picked) return [picked.text, picked.sla && `${picked.sla} SLA`].filter(Boolean).join(', ') + noteEnding(this.config, this.choices);
+    if (picked) return [picked.text, picked.sla && `${picked.sla} SLA`].filter(Boolean).join(', ') + noteEnding(this.config, this.choices, picked.without);
     const named = this.guides[Number(guide)];
     if (named) return this.smsCopied.has(named) ? named.sent : named.educated;
     const wanted = this.guides[Number(sms)];
@@ -305,10 +314,7 @@ export class QuickNotes {
     if (!this.smsCopied.has(guide)) this.deps.count('diy', guide.sms, 'sent');
     if (!this.isOpen) return;
     this.smsCopied.add(guide);
-    const button = this.root.querySelector(`[data-sms="${this.guides.indexOf(guide)}"]`);
-    if (!button) return;
-    button.innerHTML = renderIcon('Check', { size: 13, strokeWidth: 2.6 });
-    button.classList.add('done');
+    this.showGuides();
   }
 
   private ask(guide: QuickGuide | null): void {

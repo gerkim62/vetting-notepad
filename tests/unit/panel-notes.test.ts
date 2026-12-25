@@ -87,6 +87,14 @@ describe('the Notes page', () => {
     el('#quickBook').click();
   });
 
+  it('leaves no highlighted name behind when the arrow closes the list', () => {
+    const arrow = el('.nb-box button');
+    arrow.click();
+    expect([el('.nb-list').hidden, document.activeElement === box()]).toEqual([false, true]);
+    arrow.click();
+    expect([el('.nb-list').hidden, document.activeElement === box()]).toEqual([true, false]);
+  });
+
   it('follows the first line while a note has no name of its own', async () => {
     await write('<p>New first line</p>');
     expect(box().value).toBe('New first line');

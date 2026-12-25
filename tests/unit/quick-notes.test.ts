@@ -76,6 +76,7 @@ describe('Quick notes window', () => {
   const noteCopied = vi.fn(), failed = vi.fn();
   const button = (text: string) => [...root.querySelectorAll<HTMLElement>('button')].find(b => b.textContent === text)!;
   const smsOf = (title: string) => root.querySelector<HTMLElement>(`[aria-label="Copy ${title} SMS"]`)!;
+  const noteOf = (title: string) => root.querySelector<HTMLElement>(`[aria-label="Copy ${title} note"]`)!;
   const tick = () => new Promise(r => setTimeout(r, 0));
   const press = async (el: HTMLElement) => { el.click(); await tick(); };
   const inputs = () => [...root.querySelectorAll('input')];
@@ -121,16 +122,25 @@ describe('Quick notes window', () => {
   });
 
   it('copies a note with the ending at the click, ticks it and closes', async () => {
-    const tile = button('SR raised168h');
-    tile.click();
+    const raised = button('SR raised168h');
+    raised.click();
     button('SR raised72h').click();
     await tick();
-    expect(copied).toEqual(['SR raised, 168h SLA. DIY sent, educated on Hakikisha']);
+    expect(copied).toEqual(['SR raised, 168h SLA. Educated on Hakikisha']);
     expect(noteCopied).toHaveBeenCalledOnce();
-    expect(tile.classList.contains('copied')).toBe(true);
+    expect(raised.classList.contains('copied')).toBe(true);
     expect(root.hidden).toBe(false);
     await vi.waitFor(() => expect(root.hidden).toBe(true));
-    expect(tile.classList.contains('copied')).toBe(false);
+    expect(raised.classList.contains('copied')).toBe(false);
+  });
+
+  it('says nothing about DIY in a note about waiting', async () => {
+    for (const [label, note] of [['Reversal initiated72h', 'Reversal initiated, 72h SLA. Educated on Hakikisha'], ['Reversal: be patient', 'Advised to be patient'], ['Reversal: await call', 'Advised to await a call from Safaricom'], ['Reversal initiated2h', 'Reversal initiated, 2h SLA. DIY sent, educated on Hakikisha']] as const) {
+      await press(button(label));
+      expect(copied.at(-1)).toBe(note);
+      await vi.waitFor(() => expect(root.hidden).toBe(true));
+      notes.open();
+    }
   });
 
   it('switches a choice off when it is clicked again, and remembers it', async () => {
@@ -141,13 +151,15 @@ describe('Quick notes window', () => {
   });
 
   it('says sent only when the SMS was copied since it was opened', async () => {
+    const row = () => smsOf('Unlock PIN').parentElement!.classList;
     await press(smsOf('Unlock PIN'));
-    expect(notes.isOpen).toBe(true);
-    expect(smsOf('Unlock PIN').classList.contains('done')).toBe(true);
-    await press(button('Unlock PIN'));
+    expect(copied).toEqual([config.quickSmsTemplates.find(s => s.id === guides.find(g => g.title === 'Unlock PIN')!.sms)!.text]);
+    expect([notes.isOpen, row().contains('sent')]).toEqual([true, true]);
+    await press(noteOf('Unlock PIN'));
     notes.open();
-    expect(smsOf('Unlock PIN').textContent).toBe('SMS');
-    await press(button('Unlock PIN'));
+    expect(row().contains('sent')).toBe(false);
+    expect(smsOf('Unlock PIN').textContent).toBe('Unlock PINSMS');
+    await press(noteOf('Unlock PIN'));
     expect(copied.slice(1)).toEqual(['DIY PIN unlock *334# sent via SMS', 'Educated on DIY PIN unlock *334#']);
   });
 
@@ -161,7 +173,7 @@ describe('Quick notes window', () => {
     await press(go);
     expect(copied[0]).toContain('for 0700000001 is 12345678.');
     expect(inputs().map(i => i.value)).toEqual(['', '']);
-    expect(smsOf('Send PUK').classList.contains('done')).toBe(true);
+    expect(smsOf('Send PUK').parentElement!.classList.contains('sent')).toBe(true);
     await press(smsOf('Send PUK'));
     type(0, '0700000001'); type(1, '12345678');
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
@@ -208,14 +220,14 @@ describe('Quick notes window', () => {
     over(button('SR raised72h'));
     expect(preview.hidden).toBe(true);
     await vi.waitFor(() => expect(preview.hidden).toBe(false));
-    expect(preview.textContent).toBe('SR raised, 72h SLA. DIY sent, educated on Hakikisha');
-    over(button('Hakikisha'));
+    expect(preview.textContent).toBe('SR raised, 72h SLA. Educated on Hakikisha');
+    over(noteOf('Hakikisha'));
     expect(preview.textContent).toBe('Educated on Hakikisha');
     over(smsOf('Send PUK'));
     expect(preview.textContent).toContain('for (number) is (PUK).');
     smsOf('Send PUK').click();
     expect(preview.hidden).toBe(true);
-    over(button('DIY Statement'));
+    over(noteOf('DIY Statement'));
     await new Promise(r => setTimeout(r, 350));
     expect(preview.hidden).toBe(true);
   });
@@ -232,14 +244,14 @@ describe('Quick notes window', () => {
       await vi.waitFor(() => expect(preview.hidden).toBe(false));
       return [preview.style.left, preview.style.top, preview.style.getPropertyValue('--tail'), preview.classList.contains('under'), preview.classList.contains('sms')];
     };
-    expect(await show(button('DIY Statement'), 120, 300)).toEqual(['40px', '241px', '100px', false, false]);
+    expect(await show(noteOf('DIY Statement'), 120, 300)).toEqual(['40px', '241px', '100px', false, false]);
     expect(await show(smsOf('Send PUK'), 235, 40)).toEqual(['75px', '75px', '180px', true, true]);
   });
 
   it('counts a note once, and a guide once each time the window is open', async () => {
     await press(smsOf('456 Reversal'));
     await press(smsOf('456 Reversal'));
-    await press(button('456 Reversal'));
+    await press(noteOf('456 Reversal'));
     expect(counted).toHaveLength(1);
     expect(counted[0]).toMatch(/^diy sms_\w+ sent$/);
   });
@@ -255,7 +267,7 @@ describe('Quick notes window', () => {
     expect(counted).toEqual(['note sr_raised copied']);
     await vi.waitFor(() => expect(root.hidden).toBe(true));
     notes.open();
-    await press(button('456 Reversal'));
+    await press(noteOf('456 Reversal'));
     expect(counted[1]).toMatch(/^diy sms_\w+ educated$/);
   });
 });
