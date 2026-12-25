@@ -23,6 +23,11 @@ export function getAppVersion(): string {
   return manifest.version;
 }
 
+/** The version with its build number, such as "4.2.0 (build 1225.0840)". */
+export function getBuildName(): string {
+  return globalThis.chrome?.runtime?.getManifest?.().version_name ?? getAppVersion();
+}
+
 /**
  * Escapes HTML special characters to prevent XSS in text and attributes.
  */

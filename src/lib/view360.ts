@@ -15,6 +15,11 @@ export interface V360Ref {
   complete: boolean;
   /** Whether the question can be asked for this customer. null when the page does not say. */
   available: boolean | null;
+  /** Dialled numbers that are in the list with a count of 1, which is not enough. */
+  once?: string[];
+  /** The rows of the whole list seen so far, and how many it has. Missing for a searched list. */
+  rows?: number[];
+  total?: number;
 }
 export type V360Refs = Record<string, V360Ref>;
 export interface V360Snapshot { msisdn: string; refs: V360Refs }
@@ -79,6 +84,25 @@ export function toAmount(text: string): number | null {
 
 const last9 = (s: string): string => s.replace(/\D/g, '').slice(-9);
 
+/**
+ * The airtime amount, or '' while it loads. The label sits in a box of its own, so the amount is not right after it:
+ * it is the first number before the next label.
+ */
+function airtimeOf(doc: Document): string {
+  const box = card(doc, 'Balances', 'Airtime');
+  const label = box && byText(box, 'Airtime');
+  // A box that also holds the Bio Card is the whole page: the balances have no airtime then.
+  if (!label || byText(box, 'Bio Card')) return '';
+  const texts = doc.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const text = clean(texts.currentNode.textContent);
+    if (!text || !(label.compareDocumentPosition(texts.currentNode) & Node.DOCUMENT_POSITION_FOLLOWING) || label.contains(texts.currentNode)) continue;
+    if (toAmount(text) !== null) return text;
+    if (!/^(KES|KSH)\.?$/i.test(text)) return '';
+  }
+  return '';
+}
+
 export function findBioCard(doc: Document): Element | null {
   return card(doc, 'Bio Card', 'ID Number');
 }
@@ -110,9 +134,7 @@ export function readView360(doc: Document): V360Snapshot | null {
   put('yob', dob.match(/\b(?:19|20)\d\d\b/)?.[0] ?? '');
 
   put('lineRegDate', valueOf(doc, 'Activation Date'));
-  // Only from its own card, because offers on the page are called "Airtime" too. While it loads there is no number yet.
-  const airtime = valueOf(card(doc, 'Balances', 'Airtime'), 'Airtime');
-  if (toAmount(airtime) !== null) put('airtimeBalance', airtime);
+  put('airtimeBalance', airtimeOf(doc));
   const mpesa = card(doc, 'M-PESA Details', 'M-PESA Personal Balance');
   put('mpesaBalance', valueOf(mpesa, 'M-PESA Personal Balance'));
   put('mpesaRegDate', valueOf(mpesa, 'Registration Date'));
@@ -140,21 +162,49 @@ export function readView360(doc: Document): V360Snapshot | null {
   const countCol = heads.indexOf('Count');
   if (fdnPanel && numCol >= 0 && countCol >= 0) {
     const rows = [...fdnPanel.querySelectorAll('tbody tr')].map(tr => [...tr.children].map(td => clean(td.textContent)));
-    const values = rows
-      .filter(r => (toAmount(r[countCol] ?? '') ?? 0) >= 2)
-      .map(r => last9(r[numCol] ?? ''))
-      .filter(n => n.length === 9);
+    const counted = rows.map(r => ({ number: last9(r[numCol] ?? ''), count: toAmount(r[countCol] ?? '') ?? 0 })).filter(r => r.number.length === 9);
+    const values = counted.filter(r => r.count >= 2).map(r => r.number);
+    const once = counted.filter(r => r.count === 1).map(r => r.number);
     // The table is paged and searchable: a number that is not on screen may still be a valid one.
-    const page = clean(fdnPanel.textContent).match(/(\d+)\s*[–-]\s*(\d+) of (\d+)/);
+    // Read from its own element: in the text of the whole panel, the last count runs into it ("9" and "1–5 of 12").
+    const page = [...fdnPanel.querySelectorAll('p, span')].map(p => clean(p.textContent).match(/^(\d+)\s*[–-]\s*(\d+) of (\d+)$/)).find(Boolean);
     const filtered = [...fdnPanel.querySelectorAll('input')].some(i => i.type === 'text' && i.value.trim() !== '');
     const complete = !filtered && !!page && page[1] === '1' && page[2] === page[3];
-    if (rows.length > 0) refs.fdns = { values, complete, available: values.length >= 2 ? true : complete ? false : null };
+    if (rows.length > 0) {
+      refs.fdns = { values, once, complete, available: values.length >= 2 ? true : complete ? false : null };
+      if (page && !filtered) {
+        const from = Number(page[1]);
+        Object.assign(refs.fdns, { rows: rows.map((_, i) => from + i), total: Number(page[3]) });
+      }
+    }
   }
 
   const bundles = card(doc, 'Data And SMS Bundles', 'Product Name') ?? byText(doc, 'Data And SMS Bundles')?.parentElement?.parentElement;
   if (bundles?.querySelector('[role="gridcell"]')) refs.bundles = { values: [], complete: false, available: true };
 
   return { msisdn, refs };
+}
+
+/**
+ * What was seen before of the same customer, and what is on screen now. The dialled numbers come in pages, so those of
+ * the pages before are kept, and once every row was seen the list is complete.
+ */
+export function mergeRefs(before: V360Refs, now: V360Refs): V360Refs {
+  const all = { ...before, ...now };
+  const a = before.fdns, b = now.fdns;
+  // Another length means another list, such as one for other months.
+  if (!a || !b || (a.total !== undefined && b.total !== undefined && a.total !== b.total)) return all;
+  const join = <T>(x: T[] = [], y: T[] = []) => [...new Set([...x, ...y])];
+  const values = join(a.values, b.values);
+  const rows = join(a.rows, b.rows), total = b.total ?? a.total;
+  const complete = a.complete || b.complete || (total !== undefined && rows.length >= total);
+  all.fdns = {
+    values, complete, rows,
+    once: join(a.once, b.once).filter(n => !values.includes(n)),
+    available: values.length >= 2 ? true : complete ? false : null,
+    ...(total !== undefined && { total })
+  };
+  return all;
 }
 
 /** `key` may name alternatives, such as "lineRegDate|mpesaRegDate": matching any one of them is enough. */
@@ -165,6 +215,7 @@ export function resolveRef(refs: V360Refs | null | undefined, key: string | null
   if (found.length === 0) return null;
   return {
     values: found.flatMap(r => r.values),
+    once: found.flatMap(r => r.once ?? []),
     // An alternative that is not on screen does not hold back a fail. If it shows up later and matches, the fail goes.
     complete: found.every(r => r.complete),
     available: found.some(r => r.available === true) ? true : found.every(r => r.available === false) ? false : null,
@@ -216,6 +267,12 @@ export function unavailableReason(key: string, ref: V360Ref): string {
   const k = firstKey(key);
   if (k === 'fdns') return ref.values.length > 0 ? `Only ${ref.values.length} FDN` : 'No FDNs';
   return k === 'fulizaLimit' ? 'Not opted in' : 'Not available';
+}
+
+/** What to say about an answer that is not confirmed by what was on screen. */
+export function unsureText(key: string, typed: string, ref: V360Ref): string {
+  if (firstKey(key) !== 'fdns') return '360 ?';
+  return ref.once?.some(n => sameNumber(typed, n)) ? 'Called once' : 'Search 360';
 }
 
 const nameKey = (s: string): string => s.toUpperCase().replace(/['’`.]/g, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean).sort().join(' ');

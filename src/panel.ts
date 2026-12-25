@@ -17,13 +17,13 @@ import { freshTemplate, updateTemplates } from './lib/sms-upgrade.js';
 import { MessageLine, copiedMessage } from './lib/message-line.js';
 import { pasteProblem } from './lib/paste-check.js';
 import { attachAutoExpand } from './lib/multiline.js';
-import { escapeHtml, escapeRegExp, uid, getAppVersion } from './lib/utils.js';
+import { escapeHtml, escapeRegExp, uid, getAppVersion, getBuildName } from './lib/utils.js';
 import { SmartCallPad, migrateCallpadStorage, readPads } from './lib/callpad.js';
 import { DEFAULT_MAX_SECONDARY, groupStatus, tallySecondary } from './lib/tally.js';
 import { ContactsView } from './lib/contacts-view.js';
 import { mergeBook, readBook } from './lib/contacts.js';
 import { buildNote, declinedBy, labelMain, noteResult, type NoteInput } from './lib/note.js';
-import { V360_LINK, V360_UNDO, V360_UNDO_OVER, isMessageOf, isV360Message, hintText, saidText, isView360Url, resolveRef, sameNumber, unavailableReason, verdict, type V360Snapshot } from './lib/view360.js';
+import { V360_LINK, V360_UNDO, V360_UNDO_OVER, isMessageOf, isV360Message, hintText, saidText, isView360Url, resolveRef, sameNumber, unavailableReason, unsureText, verdict, type V360Snapshot } from './lib/view360.js';
 import { cleanPhone, expectedLength, isFullLength, lengthState } from './lib/field-length.js';
 import { sortTypes, upgradeTypes } from './lib/config-upgrade.js';
 import { parseVettingText, isVettingClipboardText, parseMpesaTxnText, resolveMpesaPastedFieldValue } from './lib/parser.js';
@@ -1850,8 +1850,10 @@ function updateView360Mark(it, row) {
     }
   } else if (typed && refFor(it)?.values.length && !row.contains(document.activeElement)
     && curStatus()[it.id] !== 'failed' && !manualStatus[activeTypeId]?.[it.id] && !verdict(it.v360, typed, refFor(it), true)) {
-    text = '360 ?';
-    title = 'Not confirmed by what is on screen in View 360. Check it yourself.';
+    text = unsureText(it.v360, typed, refFor(it));
+    title = text === 'Search 360' ? 'Not on the pages opened so far in View 360. Search for the number there, or open the next page.'
+      : text === 'Called once' ? 'View 360 shows this number with a count of 1. It has to be at least 2.'
+        : 'Not confirmed by what is on screen in View 360. Check it yourself.';
     kind = 'unsure';
   }
   // An empty field has room for the words where the answer goes. Next to the label they would cover it.
@@ -6430,6 +6432,7 @@ function upToDate(saved: VettingType[], version: number): { types: VettingType[]
 async function init() {
   logger.initGlobalHandlers();
   initIcons();
+  document.getElementById('appBuild')?.replaceChildren(`Version ${getBuildName()}`);
 
   const loadedTypes = await Storage.get('vpad.types', null);
   const savedConfigVer = await Storage.get('vpad.config_version', 0);

@@ -85,6 +85,18 @@ describe('Send to Notepad button', () => {
     await settle();
     expect(sent(V360_UPDATE)).toHaveLength(1);
   });
+
+  it('keeps the dialled numbers of a page after the next one is opened', async () => {
+    document.body.innerHTML = view360Page({ fdnPage: '1–3 of 4' });
+    await settle();
+    button().click();
+    await vi.advanceTimersByTimeAsync(3000);
+    document.body.innerHTML = view360Page({ fdnPage: '4–4 of 4', fdn: [['(+700) 000-004', '2']] });
+    await settle();
+    const { fdns } = sent(V360_UPDATE).at(-1).snapshot.refs;
+    expect(fdns.values).toEqual(expect.arrayContaining(['700000001', '700000004']));
+    expect(fdns.complete).toBe(true);
+  });
 });
 
 describe('Undo beside the button', () => {

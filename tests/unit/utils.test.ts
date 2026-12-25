@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { escapeHtml, escapeRegExp, uid, debounce, sanitizeRedacted, getAppVersion } from '../../src/lib/utils.js';
+import { escapeHtml, escapeRegExp, uid, debounce, sanitizeRedacted, getAppVersion, getBuildName } from '../../src/lib/utils.js';
 import manifest from '../../src/manifest.json';
 
 describe('Shared Utilities Module (utils.js)', () => {
@@ -95,6 +95,15 @@ describe('Shared Utilities Module (utils.js)', () => {
       const ver = getAppVersion();
       expect(ver).toBe(manifest.version);
       expect(ver).toMatch(/^\d+\.\d+\.\d+/);
+    });
+
+    it('names the build when there is one', () => {
+      const spy = vi.spyOn(chrome.runtime, 'getManifest');
+      spy.mockReturnValueOnce({ version: '9.9.9', version_name: '9.9.9 (build 1225.0840)' } as chrome.runtime.Manifest);
+      expect(getBuildName()).toBe('9.9.9 (build 1225.0840)');
+      spy.mockReturnValueOnce({ version: '9.9.9' } as chrome.runtime.Manifest);
+      expect(getBuildName()).toMatch(/^\d+\.\d+\.\d+$/);
+      spy.mockRestore();
     });
 
     it('reads from chrome.runtime.getManifest when available', () => {

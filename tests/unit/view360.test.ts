@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isV360Message, isView360Url, readView360, resolveRef, verdict, hintText } from '../../src/lib/view360.js';
+import { isV360Message, isView360Url, mergeRefs, readView360, unsureText, resolveRef, verdict, hintText } from '../../src/lib/view360.js';
 import { view360Page, type PageOptions } from './view360-page.js';
 
 const read = (o?: PageOptions) => {
@@ -85,6 +85,36 @@ describe('automatic pass and fail', () => {
     expect(check('fdns', '0799999999', true, { fdnSearch: '700' })).toBeNull();
   });
 
+  it('remembers the pages of dialled numbers already opened, and fails only once every row was seen', () => {
+    const first = read({ fdnPage: '1–3 of 5' }).refs;
+    const second = read({ fdnPage: '4–5 of 5', fdn: [['(+700) 000-004', '2'], ['(+700) 000-005', '1']] }).refs;
+    const typed = (number: string, refs: typeof first) => verdict('fdns', number, refs.fdns!, true);
+    expect([typed('0700000001', second), typed('0799999999', first)]).toEqual([null, null]);
+    const both = mergeRefs(first, second);
+    expect([typed('0700000001', both), typed('0700000004', both), typed('0799999999', both)]).toEqual(['passed', 'passed', 'failed']);
+    // A search shows a few rows only, and takes nothing away.
+    const searched = read({ fdnSearch: '700', fdnPage: '1–1 of 1', fdn: [['(+700) 000-004', '2']] }).refs;
+    expect([typed('0700000001', mergeRefs(first, searched)), typed('0700000004', mergeRefs(first, searched)), typed('0799999999', mergeRefs(first, searched))]).toEqual(['passed', 'passed', null]);
+    // Another length is another list.
+    expect(mergeRefs(first, read({ fdnPage: '4–5 of 9' }).refs).fdns!.rows).toEqual([4, 5, 6]);
+  });
+
+  it('knows the whole list although the last count runs into the page numbers', () => {
+    const { fdns } = read({ fdn: [['(+700) 000-001', '3'], ['(+700) 000-002', '3']], fdnPage: '1–2 of 2' }).refs;
+    expect(fdns).toMatchObject({ complete: true, rows: [1, 2], total: 2 });
+  });
+
+  it('keeps an answer when the search in View 360 finds nothing', () => {
+    const list = read().refs;
+    const none = mergeRefs(mergeRefs(list, read({ fdnSearch: '7', fdnPage: '1–1 of 1', fdn: [['(+700) 000-002', '3']] }).refs), read({ fdnSearch: '071', fdnPage: '', fdn: [] }).refs);
+    expect(verdict('fdns', '0700000001', none.fdns!, true)).toBe('passed');
+  });
+
+  it('says what to do about a dialled number it did not find', () => {
+    const ref = read({ fdnPage: '1–3 of 24' }).refs.fdns!;
+    expect([unsureText('fdns', '0799999999', ref), unsureText('fdns', '0700000003', ref), unsureText('mpesaBalance', '5', ref)]).toEqual(['Search 360', 'Called once', '360 ?']);
+  });
+
   it('applies the M-PESA balance margins', () => {
     expect(check('mpesaBalance', '1450')).toBe('passed');
     expect(check('mpesaBalance', '1,640')).toBe('passed');
@@ -94,11 +124,23 @@ describe('automatic pass and fail', () => {
     expect([at('20000', '22000'), at('20000', '22100'), at('0', '5')]).toEqual(['passed', 'failed', 'failed']);
   });
 
-  it('reads airtime from its own card, and never fails an answer to it', () => {
-    expect(read().refs.airtimeBalance).toEqual({ values: ['60.40 KES'], complete: true, available: true });
+  it('reads airtime from the balances, and never fails an answer to it', () => {
+    expect(read().refs.airtimeBalance).toEqual({ values: ['60.40'], complete: true, available: true });
     expect(read({ loading: true }).refs.airtimeBalance).toBeUndefined();
-    expect(read({ airtime: '0.00' }).refs.airtimeBalance!.values).toEqual(['0.00 KES']);
+    expect(read({ airtime: '0.00' }).refs.airtimeBalance!.values).toEqual(['0.00']);
     expect([check('airtimeBalance', '60'), check('airtimeBalance', '75')]).toEqual(['passed', null]);
+  });
+
+  it.each([
+    ['right after its label', '<section><p>Balances</p><p>Airtime</p><p>1,060.40 <span>KES</span></p><p>Bonga Points</p><p>777</p></section>'],
+    ['with the currency first', '<section><p>Balances</p><p>Airtime</p><p><span>KES</span> 1,060.40</p><p>Bonga Points</p><p>777</p></section>'],
+  ])('reads airtime %s', (_, balances) => {
+    expect(read({ balances }).refs.airtimeBalance?.values).toEqual(['1,060.40']);
+  });
+
+  it('never takes the points for airtime', () => {
+    expect(read({ balances: '<section><p>Balances</p><p>Airtime</p><p>N/A</p><p>Bonga Points</p><p>777</p></section>' }).refs.airtimeBalance).toBeUndefined();
+    expect(read({ balances: '<section><p>Balances</p><p>Bonga Points</p><p>777</p></section>' }).refs.airtimeBalance).toBeUndefined();
   });
 
   it('needs exact limits but lets the customer leave out cents', () => {

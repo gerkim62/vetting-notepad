@@ -1,5 +1,5 @@
 import {
-  V360_LINK, V360_UNDO, V360_UNDO_OVER, V360_UPDATE, findBioCard, isMessageOf, readView360,
+  V360_LINK, V360_UNDO, V360_UNDO_OVER, V360_UPDATE, findBioCard, isMessageOf, mergeRefs, readView360,
   type V360Message, type V360Snapshot
 } from '../lib/view360.js';
 import { CALLER_INPUT_ID, CALL_ATTR, V360_ASK_NUMBER, V360_CALLER, V360_HELLO, V360_SHOWN, callerNumber, readCaller, type NumberQuestion, type PageReport } from '../lib/caller.js';
@@ -64,7 +64,7 @@ let linkedBefore = '';
 
 function collect(): V360Snapshot | null {
   const now = readView360(document);
-  if (now && seen?.msisdn === now.msisdn) now.refs = { ...seen.refs, ...now.refs };
+  if (now && seen?.msisdn === now.msisdn) now.refs = mergeRefs(seen.refs, now.refs);
   seen = now;
   return now;
 }

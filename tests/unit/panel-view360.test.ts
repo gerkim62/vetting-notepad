@@ -222,7 +222,9 @@ describe('panel with View 360 answers', () => {
   it('flags an answer it cannot confirm instead of quietly passing it', () => {
     post(V360_LINK, snap({ fdnPage: '1–3 of 24' }));
     answer('sw_fdn1', '0799999999');
-    expect(mark('sw_fdn1')).toBe('360 ?');
+    expect(mark('sw_fdn1')).toBe('Search 360');
+    answer('sw_fdn1', '0700000003');
+    expect(mark('sw_fdn1')).toBe('Called once');
   });
 
   it('checks earlier answers when details arrive later, for the same customer only', () => {
