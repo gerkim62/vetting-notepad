@@ -913,10 +913,10 @@ describe('the Decline button', () => {
     btn().click();
     expect(scrim().hidden).toBe(false);
     expect([...document.querySelectorAll('#declinePanel h3')].map(h => h.textContent)).toEqual(['Calling Number', 'Line to Swap']);
-    expect(tiles().map(b => b.textContent)).toEqual(['Not Active', 'Swapped <72h', 'AON <30d', 'Roaming', '2 Swaps/24h', 'Fraud Location', 'Not Safaricom',
+    expect(tiles().map(b => b.textContent)).toEqual(['Not Active', 'Idle', 'Swapped <72h', 'AON <30d', 'Roaming', '2 Swaps/24h', 'Fraud Location', 'Not Safaricom',
       'Pooled', 'Whitelisted', 'Golden Number', 'No Answer', 'AON <2d', 'High Alert', 'Roaming', 'Barring/Divert', 'Failed Twice', 'Consent Refused', 'Fraud Location']);
     expect(tiles().some(b => b.title)).toBe(false);
-    expect(tiles().filter(b => b.dataset.span === '3').map(b => b.textContent)).toEqual(['Roaming', '2 Swaps/24h', 'Fraud Location', 'Not Safaricom', 'Consent Refused', 'Fraud Location']);
+    expect(tiles().filter(b => b.dataset.span === '3').map(b => b.textContent)).toEqual(['Fraud Location', 'Not Safaricom', 'Consent Refused', 'Fraud Location']);
     tile('Roaming').click();
     await settle();
     expect(copied).toEqual(['Swap: Declined, calling no. roaming, email customercare or advantage\nCalling No: 712345678']);
@@ -993,14 +993,14 @@ describe('the Decline button', () => {
   });
 
   it('works with number keys and arrows, but only while it is open', async () => {
-    btn().click(); key('ArrowRight'); expect(document.activeElement!.textContent).toBe('Swapped <72h');
+    btn().click(); key('ArrowRight'); expect(document.activeElement!.textContent).toBe('Idle');
     const go = (k: string) => { key(k); return document.activeElement!.textContent; };
     expect(['ArrowRight', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp'].map(go))
-      .toEqual(['AON <30d', '2 Swaps/24h', 'Not Safaricom', 'Golden Number', 'High Alert', 'Golden Number']);
-    expect(['ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowUp'].map(go)).toEqual(['Not Safaricom', '2 Swaps/24h', 'AON <30d', 'AON <30d']);
+      .toEqual(['Swapped <72h', '2 Swaps/24h', 'Not Safaricom', 'Golden Number', 'High Alert', 'Golden Number']);
+    expect(['ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowUp'].map(go)).toEqual(['Not Safaricom', '2 Swaps/24h', 'Swapped <72h', 'Swapped <72h']);
     key('Escape');
     expect([scrim().classList.contains('closing'), document.activeElement]).toEqual([true, btn()]);
-    btn().click(); key('3'); await settle();
+    btn().click(); key('4'); await settle();
     expect(first()).toBe('Swap: Declined, calling no. AON <30d, call from agent');
     input('sw_name').focus();
     key('1');

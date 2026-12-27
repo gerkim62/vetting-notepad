@@ -6372,7 +6372,7 @@ function toggleNotesView() {
 /* ==========================================================================
    Initialization
    ========================================================================== */
-const CURRENT_CONFIG_VERSION = 23;
+const CURRENT_CONFIG_VERSION = 25;
 
 function syncVettingTypesWithDefaults(userTypes: VettingType[]): { types: VettingType[]; modified: boolean } {
   const defaults = defaultVettingTypes();

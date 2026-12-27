@@ -37,7 +37,8 @@ describe('the top line of a copied note', () => {
   });
 
   it.each([
-    ['swap', 'sw_call_inactive', 'Swap: Declined, calling no. not active on IN data, visit RC'],
+    ['swap', 'sw_call_inactive', 'Swap: Declined, calling no. not active on IN data, visit RC or agent'],
+    ['swap', 'sw_call_idle', 'Swap: Declined, calling no. Idle on IN data, visit RC'],
     ['swap', 'sw_call_72h', 'Swap: Declined, calling no. swapped <72h, call from agent'],
     ['swap', 'sw_call_30d', 'Swap: Declined, calling no. AON <30d, call from agent'],
     ['swap', 'sw_call_roam', 'Swap: Declined, calling no. roaming, email customercare or advantage'],
@@ -156,6 +157,13 @@ Full Names: JANE DOE (Passed)
 Year of Birth: 1990 (Failed)`);
     expect(r).toMatchObject({ typeId: 'swap', values: { sw_callno: '0712345678', sw_name: 'JANE DOE', sw_yob: '1990' }, status: { sw_call_30d: 'failed', sw_name: null, sw_yob: 'failed' } });
     expect(Object.keys(r.values)).toHaveLength(3);
+  });
+
+  it('reads Not Active and Idle apart, also from a note copied before Idle had its own reason', () => {
+    const status = (reason: string) => read(`Swap: Declined, calling no. ${reason}\nCalling No: 712345678`).status;
+    expect(status('not active on IN data, visit RC')).toMatchObject({ sw_call_inactive: 'failed' });
+    expect(status('not active on IN data, visit RC or agent')).toMatchObject({ sw_call_inactive: 'failed' });
+    expect(status('Idle on IN data, visit RC')).toMatchObject({ sw_call_idle: 'failed' });
   });
 
   it('keeps items that were removed out of other fields', () => {

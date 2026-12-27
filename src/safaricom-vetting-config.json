@@ -283,15 +283,36 @@
           "id": "sw_call_inactive",
           "label": "Not Active // IN-Data",
           "len": 0,
-          "tip": "Calling number not active on IN-Data, refer to RC.",
-          "info": "[SAKA SCEK-0002 / SSCB-0006]\nCalling number must be active on IN-Data (Active or Expiry status). If terminated or inactive, decline swap.",
+          "tip": "Not active on IN-Data, and not Idle. Call from agent line or refer to RC.",
+          "info": "[SAKA SCEK-0002 / SSCB-0006]\nCalling number must be Active on IN-Data. Expired or terminated: decline swap, and refer to Retail or advise to call from an agent line.\nIf it shows Idle, use the Idle reason.\nDo not tell the customer why it was declined.",
           "excludeFromCount": true,
           "itemType": "policy",
           "compactChip": true,
           "attachTo": "sw_callno",
           "violationAdvice": "Calling number is not active on IN-Data. Declined and referred customer to visit Retail Center.",
           "role": "policy",
-          "noteText": "Declined, calling no. not active on IN data, visit RC"
+          "noteText": "Declined, calling no. not active on IN data, visit RC or agent",
+          "noteWas": [
+            "Declined, calling no. not active on IN data, visit RC"
+          ],
+          "infoWas": [
+            "[SAKA SCEK-0002 / SSCB-0006]\nCalling number must be active on IN-Data (Active or Expiry status). If terminated or inactive, decline swap."
+          ]
+        },
+        {
+          "id": "sw_call_idle",
+          "label": "Idle // IN-Data",
+          "len": 0,
+          "tip": "Idle on IN-Data, refer to RC. Ignore if it is an agent line.",
+          "info": "[SAKA SSCB-0006]\nCalling number shows Idle on IN-Data: decline swap, and refer to Retail or Care Desk. Agent and dealer lines are exempt.\nDo not tell the customer why it was declined.",
+          "excludeFromCount": true,
+          "itemType": "policy",
+          "compactChip": true,
+          "attachTo": "sw_callno",
+          "violationAdvice": "Calling number is Idle on IN-Data. Declined and referred customer to visit Retail Center.",
+          "role": "policy",
+          "noteText": "Declined, calling no. Idle on IN data, visit RC",
+          "since": 25
         },
         {
           "id": "sw_call_72h",

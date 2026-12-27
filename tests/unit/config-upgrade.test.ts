@@ -68,7 +68,7 @@ describe('upgrading saved settings', () => {
   it('changes nothing the second time', () => {
     const saved = v3();
     upgradeTypes(saved, defaults(), 3);
-    expect(upgradeTypes(saved, defaults(), 22)).toBe(false);
+    expect(upgradeTypes(saved, defaults(), 25)).toBe(false);
   });
 });
 
@@ -123,7 +123,7 @@ describe('version 9: short notes and the Decline button', () => {
       expect(t.required, t.id).toEqual(def.required);
     }
     expect(saved.find(t => t.id === 'swap')!.outcomes).toEqual([]);
-    expect(upgradeTypes(saved, defaults(), 22)).toBe(false);
+    expect(upgradeTypes(saved, defaults(), 25)).toBe(false);
   });
 
   it('keeps the names, advice, comments, outcomes and types the user made', () => {
@@ -287,4 +287,44 @@ it('puts the most used types first, and the user\'s own types after them', () =>
   const saved = [mine('zebra'), ...defaults().filter(t => t.id !== 'puk').reverse(), mine('apple')];
   sortTypes(saved, defaults());
   expect(ids(saved)).toEqual([...ids(defaults()).filter(id => id !== 'puk'), 'zebra', 'apple']);
+});
+
+describe('version 25, Idle calling number', () => {
+  const OLD = {
+    tip: 'Calling number not active on IN-Data, refer to RC.',
+    info: '[SAKA SCEK-0002 / SSCB-0006]\nCalling number must be active on IN-Data (Active or Expiry status). If terminated or inactive, decline swap.',
+    noteText: 'Declined, calling no. not active on IN data, visit RC'
+  };
+  const old = (mine: object = {}) => {
+    const saved = defaults();
+    const swap = saved.find(t => t.id === 'swap')!;
+    swap.optional = swap.optional.filter(f => f.id !== 'sw_call_idle');
+    const rule = swap.optional.find(f => f.id === 'sw_call_inactive')!;
+    delete rule.noteWas;
+    Object.assign(rule, OLD, mine);
+    return { saved, rule };
+  };
+
+  it.each([22, 24])('adds the reason next to Not Active and corrects its wording, from version %i', from => {
+    const { saved } = old();
+    expect(upgradeTypes(saved, defaults(), from)).toBe(true);
+    expect(saved.find(t => t.id === 'swap')!.optional.map(f => f.id)).toEqual(defaults().find(t => t.id === 'swap')!.optional.map(f => f.id));
+    const rule = saved.find(t => t.id === 'swap')!.optional.find(f => f.id === 'sw_call_inactive')!;
+    expect(rule.noteText).toBe('Declined, calling no. not active on IN data, visit RC or agent');
+    expect(rule.info).not.toMatch(/Expiry/);
+    expect(rule.tip).toMatch(/agent line/);
+  });
+
+  it('keeps what the user wrote', () => {
+    const mine = { label: 'My label', tip: 'My tip', info: 'My info', noteText: 'My note' };
+    const { saved, rule } = old(mine);
+    upgradeTypes(saved, defaults(), 24);
+    expect(rule).toMatchObject(mine);
+  });
+
+  it('does not bring the reason back once it was deleted', () => {
+    const { saved } = old();
+    upgradeTypes(saved, defaults(), 25);
+    expect(saved.find(t => t.id === 'swap')!.optional.some(f => f.id === 'sw_call_idle')).toBe(false);
+  });
 });

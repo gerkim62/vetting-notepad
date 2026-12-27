@@ -47,6 +47,8 @@ export interface VettingField {
   tip?: string;
   /** Earlier wordings of `noteText`. They are updated in saved settings, and still read in old notes. */
   noteWas?: string[];
+  /** Earlier wordings of `info`. They are updated in saved settings, but never when the user wrote their own. */
+  infoWas?: string[];
   /** Earlier labels. They are renamed in saved settings, and still read in old notes. */
   was?: string[];
 }

@@ -102,6 +102,7 @@ function addMissing(mine: VettingField, field: VettingField): boolean {
     changed = true;
   }
   if (field.noteText && mine.noteText && field.noteWas?.includes(mine.noteText)) { mine.noteText = field.noteText; changed = true; }
+  if (field.info && mine.info && field.infoWas?.includes(mine.info)) { mine.info = field.info; changed = true; }
   if (field.noteWas && !mine.noteWas) { mine.noteWas = [...field.noteWas]; changed = true; }
   if (field.v360 && !mine.v360) { mine.v360 = field.v360; changed = true; }
   if (field.lenAlt && !mine.lenAlt) { mine.lenAlt = [...field.lenAlt]; changed = true; }
