@@ -28,6 +28,8 @@ import { cleanPhone, expectedLength, isFullLength, lengthState } from './lib/fie
 import { sortTypes, upgradeTypes } from './lib/config-upgrade.js';
 import { parseVettingText, isVettingClipboardText, parseMpesaTxnText, resolveMpesaPastedFieldValue } from './lib/parser.js';
 import { initShortcuts } from './lib/shortcuts.js';
+import { SwapRun, type Say, type SwapView } from './lib/swap-run.js';
+import { isSwapPage, nine } from './lib/swap-page.js';
 import { RichNotepad, htmlForCopy, writeDualClipboard } from './lib/notepad.js';
 import { NotesBox } from './lib/notes-box.js';
 import { editedLong, isEmptyNote, noteName, readNotes } from './lib/notes.js';
@@ -1061,10 +1063,13 @@ function showTip(tile: HTMLElement, info: string | undefined) {
     const { width, height } = pop.getBoundingClientRect();
     const middle = at.left + at.width / 2;
     const left = Math.max(8, Math.min(middle - width / 2, window.innerWidth - width - 8));
-    const above = at.top - height - 8 >= 0;
+    // The one on the Decline button opens above the message line, so that both can be read.
+    const line = document.getElementById('msgLine');
+    const top = tile === btnDecline && line?.classList.contains('on') ? Math.min(at.top, line.getBoundingClientRect().top) : at.top;
+    const above = top - height - 8 >= 0;
     pop.classList.toggle('below', !above);
     pop.style.left = `${left}px`;
-    pop.style.top = `${above ? at.top - height - 8 : at.bottom + 8}px`;
+    pop.style.top = `${above ? top - height - 8 : at.bottom + 8}px`;
     pop.style.setProperty('--arrow', `${middle - left}px`);
   };
   if (isNext) show();
@@ -1721,6 +1726,7 @@ async function watchView360() {
   const hello = (tab: number): Promise<unknown> => chrome.tabs.sendMessage(tab, { type: V360_HELLO });
   const gone = (tab: number) => {
     calls.tabClosed(tab);
+    swapRun.closed(tab);
     updateCallerLine();
   };
   chrome.tabs.onRemoved?.addListener(gone);
@@ -1964,6 +1970,11 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
         shownId = message.idNumber;
         updateCallerLine();
       }
+      sendResponse({ ok: true });
+      return;
+    }
+    if (isSwapPage(message)) {
+      if (sender.tab?.id !== undefined) swapRun.report(sender.tab.id, message.page);
       sendResponse({ ok: true });
       return;
     }
@@ -3100,7 +3111,184 @@ function syncForm() {
   updateMiddleActionButton();
   updateDeclineButton();
   updateCallerLine();
+  swapRun.update();
 }
+
+/* ==========================================================================
+   SIM Swap in View 360: the Swap button, and what View 360 said about each field
+   ========================================================================== */
+const btnSwap = document.getElementById('btnSwap');
+/** Which type, fields and reasons it is about. Kept in the config, and always the current one. */
+const SWAP = defaultConfig.view360Swap;
+let swapView: SwapView | null = null;
+let shownSay = '';
+const SWAP_MESSAGE = 'view360Swap';
+const swapReasons = (ids: string[] = []) => declineReasons(curType()).filter(r => ids.includes(r.id))
+  .map(r => ({ id: r.id, name: labelMain(r.label), notForAgents: SWAP.notForAgents.ids.includes(r.id) }));
+
+/** The first thing that is still to be done in the notes. */
+function swapTodo(): string {
+  const v = curValues(), st = curStatus();
+  for (const { id, name, min } of SWAP.needs) {
+    const it = findItem(id);
+    if (!it) continue;
+    const value = String(v[id] ?? '').trim();
+    if (it.phone ? !isFullLength(it, value) : value.length < min) return `finish the ${name}`;
+    if (st[id] === 'failed') return `${name} didn’t pass`;
+  }
+  return '';
+}
+
+const swapRun = new SwapRun({
+  notes() {
+    const t = curType();
+    if (!t || t.id !== SWAP.type || !findItem(SWAP.caller) || !findItem(SWAP.line) || !findItem(SWAP.serial)) return null;
+    const v = curValues(), st = curStatus();
+    const answers = {};
+    for (const it of t.optional) {
+      if (!it.v360 || it.itemType) continue;
+      const text = String(v[it.id] ?? '').trim();
+      // Half an answer is not one yet, so it counts once the field is left.
+      const isTyping = document.activeElement?.id === `inp_${it.id}` && document.hasFocus();
+      for (const key of it.v360.split('|')) answers[key] ??= { text, passed: text !== '' && st[it.id] !== 'failed' && !isTyping };
+    }
+    const number = (id: string) => (isFullLength(findItem(id), String(v[id] ?? '').trim()) ? nine(String(v[id])) : '');
+    return {
+      caller: number(SWAP.caller), line: number(SWAP.line), serial: String(v[SWAP.serial] ?? '').trim(),
+      todo: swapTodo(), note: buildNote(t, noteInput(t)), answers,
+      declined: declineReasons(t).find(r => st[r.id] === 'failed')?.id ?? ''
+    };
+  },
+  rules() {
+    const all = (side: Record<string, string[]>) => Object.fromEntries(Object.entries(side).map(([check, ids]) => [check, swapReasons(ids)]));
+    return { caller: all(SWAP.reasons.caller), line: all(SWAP.reasons.line) };
+  },
+  send: (tab, command) => chrome.tabs.sendMessage(tab, command),
+  show(view) {
+    swapView = view;
+    paintSwap();
+  },
+  fill(key, text) {
+    const it = curType()?.optional.find(x => x.v360?.split('|').includes(key));
+    const input = it && document.getElementById(`inp_${it.id}`);
+    if (!input || input.value) return;
+    stopAutoClear();
+    vetTrace.fill(activeTypeId, it.id, 'from360');
+    setFieldValue(input, it.id, text);
+    glowFields([it.id]);
+  },
+  decline: id => setDeclineReason(id),
+  undecline: () => setDeclineReason(''),
+  sendsByItself: () => settings.sendSwaps === true
+});
+
+/** Picks a reason without copying the note, or takes it off. */
+function setDeclineReason(id: string) {
+  for (const r of declineReasons(curType())) curStatus()[r.id] = null;
+  if (id) curStatus()[id] = 'failed';
+  renderCallbackPanelOnly();
+  syncForm();
+}
+
+/** The same as a click on its tile. */
+function pickSwapReason(id: string) {
+  stopAutoClear();
+  setDeclineReason(id);
+  countUse('decline');
+  void doCopy(true);
+}
+
+const CHIP_ICONS = { ok: 'M2 6.5 5 9.5 10 3', warn: 'M6 2v5M6 9.8v.2', bad: 'M3 3l6 6M9 3l-6 6', load: 'M6 1.5A4.5 4.5 0 1 1 1.5 6' };
+
+function paintSwap() {
+  btnSwap.hidden = !swapView;
+  const button = swapView?.button ?? { label: 'Swap', look: '' };
+  if (btnSwap.textContent !== button.label) btnSwap.textContent = button.label;
+  btnSwap.classList.toggle('go', button.look === 'go');
+  btnSwap.classList.toggle('stop', button.look === 'stop');
+  btnSwap.setAttribute('aria-disabled', String(!button.look));
+
+  const chips = new Map(Object.entries(swapView?.chips ?? {}).map(([key, chip]) =>
+    [key === 'caller' ? SWAP.caller : key === 'line' ? SWAP.line : curType()?.optional.find(it => it.v360?.split('|').includes(key))?.id, chip]));
+  for (const meta of mainForm.querySelectorAll('.item-row .field-top-meta')) {
+    const chip = chips.get(meta.closest('.item-row').dataset.id);
+    let el = meta.querySelector('.chip360');
+    if (!chip) { el?.remove(); continue; }
+    if (!el) {
+      el = document.createElement('span');
+      el.setAttribute('role', 'img');
+      meta.prepend(el);
+    }
+    const now = JSON.stringify(chip);
+    if (el.dataset.chip === now) continue;
+    el.dataset.chip = now;
+    el.className = `chip360 ${chip.kind}`;
+    el.dataset.tip = chip.tip;
+    el.setAttribute('aria-label', chip.tip);
+    el.innerHTML = `<svg viewBox="0 0 12 12" width="9" height="9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${CHIP_ICONS[chip.kind]}"/></svg>${escapeHtml(chip.word || '360')}`;
+  }
+
+  if (SWAP.notForAgents.ids.some(id => findItem(id) && curStatus()[id] === 'failed')) btnDecline.dataset.tip = SWAP.notForAgents.tip;
+  else delete btnDecline.dataset.tip;
+  saySwap(swapView?.say ?? null, swapView?.asked ?? 0);
+}
+
+function saySwap(say: Say | null, asked: number) {
+  const { text = '', ...rest } = say ?? {};
+  // While only the words change, such as the number of digits, a message that was closed stays closed.
+  const kind = say ? JSON.stringify([rest, asked]) : '';
+  const now = kind + text;
+  if (now === shownSay) return;
+  if (!shownSay.startsWith(kind) || !say) messages.clear(SWAP_MESSAGE);
+  // An answer to a click must not wait behind a short message. The one about a barred line comes unasked, so that one can.
+  if (say && !shownSay.startsWith(kind) && !say.actions?.some(a => !a.reason)) messages.endPassing();
+  shownSay = now;
+  if (!say) return;
+  messages.show({
+    key: SWAP_MESSAGE, title: say.title, text, look: say.look, tone: say.tone, ms: say.ms ?? 0, reason: kind,
+    actions: say.actions?.map(({ label, reason }) => ({
+      label, tip: reason?.notForAgents ? SWAP.notForAgents.tip : '',
+      run: () => { shownSay = ''; if (reason) pickSwapReason(reason.id); else swapRun.carryOn(); }
+    }))
+  });
+}
+btnSwap.addEventListener('click', () => {
+  stopAutoClear();
+  swapRun.press();
+});
+// An answer counts once its field is left. By then another one has the focus.
+mainForm.addEventListener('focusout', () => setTimeout(() => swapRun.update()));
+
+/* Every tooltip is the notepad's own. A title is taken off while the mouse is on it, so that the browser never shows it. */
+let tipOwner: HTMLElement | null = null;
+let heldTitle = '';
+function leaveTipOwner() {
+  if (!tipOwner) return;
+  if (heldTitle && !tipOwner.hasAttribute('title')) tipOwner.title = heldTitle;
+  tipOwner = null;
+  heldTitle = '';
+  leaveTip();
+}
+document.addEventListener('pointerover', e => {
+  const el = e.target instanceof Element ? e.target.closest('[title], [data-tip]') : null;
+  if (tipOwner && (el === tipOwner || tipOwner.contains(e.target))) return;
+  leaveTipOwner();
+  if (!el) return;
+  tipOwner = el;
+  heldTitle = el.getAttribute('title') ?? '';
+  el.removeAttribute('title');
+  const isAllShown = el.matches('.msg-text') && el.scrollWidth <= el.clientWidth;
+  const info = document.getElementById('activeSakaPopover');
+  if (!isAllShown && !(info && !info.classList.contains('tile-tip'))) showTip(el, el.dataset.tip || heldTitle);
+});
+document.documentElement.addEventListener('pointerleave', leaveTipOwner);
+document.addEventListener('pointerdown', () => { if (tipOwner) hideTip(); });
+document.addEventListener('focusin', e => {
+  if (e.target instanceof HTMLElement && e.target.dataset.tip && e.target.matches(':focus-visible')) showTip(e.target, e.target.dataset.tip);
+});
+document.addEventListener('focusout', e => {
+  if (e.target instanceof HTMLElement && e.target.dataset.tip && tipOwner !== e.target) hideTip();
+});
 
 const btnCopy = document.getElementById('btnCopy');
 let copiedTimer: ReturnType<typeof setTimeout> | undefined;
@@ -3360,6 +3548,7 @@ function initTypeBar() {
 
 function refreshTypeBar() {
   typeBar?.show(types, activeTypeId);
+  swapRun.update();
 }
 
 async function addType() {
@@ -5742,6 +5931,15 @@ function renderSettingsView() {
     chkClearCallpadOnClear.onchange = () => {
       clearCallpadOnClear = chkClearCallpadOnClear.checked;
       void Storage.set('vpad.clear_callpad_on_clear', clearCallpadOnClear);
+    };
+  }
+
+  const chkSendSwap = document.getElementById('chkSendSwap');
+  if (chkSendSwap) {
+    chkSendSwap.checked = settings.sendSwaps === true;
+    chkSendSwap.onchange = () => {
+      settings.sendSwaps = chkSendSwap.checked;
+      saveSettings();
     };
   }
 

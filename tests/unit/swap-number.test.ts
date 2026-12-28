@@ -112,13 +112,16 @@ describe('calling number in the SIM Swap pop-up', () => {
   });
 
   it('stays empty when 360 moved to another customer before the answer came', async () => {
-    send.mockImplementationOnce(async () => {
-      const id = [...document.querySelectorAll('p')].find(p => p.textContent === '01234567')!;
-      id.textContent = '7654321';
+    const usual = send.getMockImplementation()!;
+    send.mockImplementation(async m => {
+      if (m.type !== V360_ASK_NUMBER) return usual(m);
+      const id = [...document.querySelectorAll('p')].find(p => p.textContent === '01234567');
+      if (id) id.textContent = '7654321';
       return { number: '712345678' } as never;
     });
     open();
     await settle();
+    send.mockImplementation(usual);
     expect(box().value).toBe('');
   });
 

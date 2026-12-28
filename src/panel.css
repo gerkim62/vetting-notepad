@@ -296,6 +296,23 @@ input, select, textarea { font: inherit; color: inherit; border: 0; background: 
 .top-nav #btnMenu:focus-visible { outline: 2px solid var(--saf-emerald); outline-offset: 1px; }
 
 .type-title { flex: none; margin: 0; padding: 3px 6px 5px; color: var(--text-main); font-size: 13px; font-weight: 600; line-height: 1.3; }
+.title-row { display: flex; align-items: center; justify-content: space-between; flex: none; padding: 5px 10px 3px 0; }
+.title-row .type-title { flex: 1; min-width: 0; }
+.btn-action.btn-swap { flex: none; height: 24px; color: var(--text-muted); transition: none; }
+.btn-action.btn-swap[hidden] { display: none; }
+.btn-action.btn-swap.go { background: var(--saf-emerald); color: var(--saf-emerald-ink); }
+.btn-action.btn-swap.go:hover { background: var(--saf-emerald-hover); }
+.btn-action.btn-swap.stop:hover { background: var(--color-danger-soft); }
+.btn-action.btn-swap.stop { background: var(--color-danger-soft); color: var(--color-danger); }
+
+/* What View 360 said about a field: a tick when it is fine, one word when it is not. */
+.chip360 { display: inline-flex; align-items: center; gap: 2px; flex: none; height: 13px; padding: 0 4px; border-radius: 7px; font-size: 8.5px; font-weight: 700; line-height: 1; letter-spacing: 0.2px; cursor: default; color: var(--saf-emerald); background: color-mix(in srgb, var(--saf-emerald) 13%, transparent); }
+.chip360.warn { color: var(--color-warn); background: color-mix(in srgb, var(--color-warn) 16%, transparent); }
+.chip360.bad { color: var(--color-danger); background: var(--color-danger-soft); }
+.chip360.load { color: var(--text-muted); background: var(--bg-hover); }
+.chip360.load svg { animation: chip360-turn 0.8s linear infinite; }
+@keyframes chip360-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .chip360.load svg { animation: none; } }
 
 /* The bar grows down into the list: one surface, without a border between them. */
 .type-sheet {
@@ -1604,6 +1621,14 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
 .msg-line.stays { gap: 2px; background: color-mix(in srgb, var(--color-warn) 14%, var(--bg-panel)); }
 .stays .msg-act { padding: 0 6px; color: var(--color-warn); }
 .stays .msg-close { width: 22px; }
+/* About a swap in View 360: one that only tells is quiet, one that waits for the agent has a clear button. */
+.msg-line.stays[data-look="calm"] { background: var(--bg-panel-alt, var(--bg-panel)); }
+.msg-line[data-look="you"] .msg-title { color: var(--text-main); font-weight: 700; }
+.msg-line[data-look="you"] .msg-act { align-self: center; height: 24px; margin-left: 4px; padding: 0 9px; border-radius: 12px; color: var(--text-main); background: var(--bg-panel); border: 1px solid var(--color-warn); }
+.msg-line[data-tone="advice"] .msg-title { color: var(--text-main); font-weight: 600; }
+.msg-line[data-tone="advice"] .msg-text { color: var(--text-muted); }
+.msg-text:empty { display: none; }
+.tile-tip .pop-content > div + div { margin-top: 3px; }
 
 /* ==========================================================================
    Settings & Edit Sub-views

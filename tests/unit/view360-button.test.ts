@@ -1,3 +1,4 @@
+import { V360_SWAP_PAGE } from '../../src/lib/swap-page.js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { V360_LINK, V360_UNDO, V360_UNDO_OVER, V360_UPDATE } from '../../src/lib/view360.js';
 import { CALLER_INPUT_ID, CALL_ATTR, V360_CALLER, V360_HELLO, V360_SHOWN } from '../../src/lib/caller.js';
@@ -265,6 +266,11 @@ describe('telling the notepad about calls and customers', () => {
   it('reports another customer without being linked, and sends only the ID number', async () => {
     document.body.innerHTML = view360Page({ msisdn: '722222222', id: '7654321' });
     await settle();
-    expect(send.mock.calls.map(c => c[0])).toEqual([{ type: V360_SHOWN, idNumber: '7654321' }]);
+    const all = send.mock.calls.map(c => c[0] as { type: string });
+    expect(all.filter(m => m.type !== V360_SWAP_PAGE)).toEqual([{ type: V360_SHOWN, idNumber: '7654321' }]);
+    // For the Swap button: which line is open, and nothing else about the customer.
+    const text = JSON.stringify(all.filter(m => m.type === V360_SWAP_PAGE));
+    expect(text).toContain('722222222');
+    expect(text).not.toMatch(/JANE|DOE|7654321|1990/);
   });
 });

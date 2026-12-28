@@ -8,6 +8,40 @@
     "autoClear": 0
   },
   "typeOrderSince": 22,
+  "view360Swap": {
+    "type": "swap",
+    "caller": "sw_callno",
+    "line": "sw_msisdn",
+    "serial": "sw_simex",
+    "needs": [
+      {"id": "sw_callno", "name": "calling number", "min": 9},
+      {"id": "sw_msisdn", "name": "line to swap", "min": 9},
+      {"id": "sw_name", "name": "full names", "min": 1},
+      {"id": "sw_idnum", "name": "ID number", "min": 1},
+      {"id": "sw_yob", "name": "year of birth", "min": 4}
+    ],
+    "reasons": {
+      "caller": {
+        "active": ["sw_call_inactive", "sw_call_idle"],
+        "tenure": ["sw_call_30d"],
+        "limit": ["sw_call_2swaps"],
+        "recent": ["sw_call_72h"],
+        "fraud": ["sw_call_fraud"]
+      },
+      "line": {
+        "golden": ["swap_golden"],
+        "whitelist": ["swap_whitelist"],
+        "tenure": ["swap_aon_2d"],
+        "alert": ["swap_high_alert"],
+        "roaming": ["swap_roam"],
+        "fraud": ["swap_fraud_loc"]
+      }
+    },
+    "notForAgents": {
+      "ids": ["sw_call_72h", "sw_call_2swaps", "sw_call_idle"],
+      "tip": "Don’t apply to agent lines:\n• Swapped <72h\n• 2 swaps/24h\n• Idle"
+    }
+  },
   "typeMenu": {
     "tabs": ["swap", "startkey"],
     "groups": [

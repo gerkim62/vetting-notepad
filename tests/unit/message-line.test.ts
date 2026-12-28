@@ -32,6 +32,16 @@ describe('messages', () => {
     expect(said()).toBe('');
   });
 
+  it('leaves out the tick when the title is not good news, and gives an action its tip', () => {
+    const run = vi.fn();
+    line.show({ key: 'b', title: 'Decline', text: 'unless agent line', look: 'calm', tone: 'advice', ms: 0, actions: [{ label: 'Idle', tip: 'Why', run }] });
+    expect([el.querySelector('.msg-title svg'), el.dataset.look, el.dataset.tone, el.querySelector<HTMLElement>('.msg-act')!.dataset.tip]).toEqual([null, 'calm', 'advice', 'Why']);
+    press('.msg-act');
+    expect([run.mock.calls.length, said()]).toEqual([1, '']);
+    line.show({ title: 'Copied', text: 'x' });
+    expect([el.querySelector('.msg-title svg') !== null, el.dataset.look]).toEqual([true, '']);
+  });
+
   it('ends a short message early, and leaves one that stays', () => {
     stay();
     line.show({ text: 'Cleared', ms: 6000, actions: [{ label: 'Undo', run: () => {} }] });

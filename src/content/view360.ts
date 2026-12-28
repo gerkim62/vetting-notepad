@@ -4,12 +4,15 @@ import {
 } from '../lib/view360.js';
 import { CALLER_INPUT_ID, CALL_ATTR, V360_ASK_NUMBER, V360_CALLER, V360_HELLO, V360_SHOWN, callerNumber, readCaller, type NumberQuestion, type PageReport } from '../lib/caller.js';
 import { fillCallingNumber } from './swap-number.js';
+import { doInSwap, forgetToldSwap, lookAtSwap } from './swap.js';
+import { isSwapCommand } from '../lib/swap-page.js';
 
 /**
  * Adds "Send to Notepad" to the Bio Card. After a click, details that appear on the other pages of the same
  * customer follow on their own, and for a few seconds an Undo sits beside the button. It also tells the notepad when a call starts or ends, and when another customer is
- * opened. It reads what is on screen and never clicks or requests anything. The one thing it writes is the calling
- * number, into the empty box of the SIM Swap pop-up (see swap-number.ts).
+ * opened. It reads what is on screen and requests nothing. On its own it writes one thing: the calling number, into
+ * the empty box of the SIM Swap pop-up (see swap-number.ts). It clicks only in that pop-up and on its tile, and only
+ * after the agent clicked Swap in the notepad (see swap.ts).
  */
 const BUTTON_ID = 'vpad-send-to-notepad';
 const BOX_ID = 'vpad-send-box';
@@ -305,6 +308,7 @@ async function refresh(): Promise<void> {
 new MutationObserver(records => {
   watchCallerBox();
   void fillCallingNumber(findCallingNumber);
+  lookAtSwap();
   // Label changes are our own.
   const box = document.getElementById(BOX_ID);
   if (box && records.every(r => box.contains(r.target))) return;
@@ -314,8 +318,15 @@ new MutationObserver(records => {
 
 chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id) return;
+  if (isSwapCommand(message)) {
+    void doInSwap(message).then(sendResponse);
+    // The answer comes later.
+    return true;
+  }
   if (isMessageOf(message, V360_UNDO_OVER)) hideUndo();
   if (!isMessageOf(message, V360_HELLO)) return;
+  forgetToldSwap();
+  lookAtSwap();
   toldCaller = null;
   shownId = '';
   watchCallerBox();

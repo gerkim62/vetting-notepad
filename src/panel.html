@@ -62,7 +62,10 @@
         </button>
       </div>
 
-      <h1 class="type-title" id="typeTitle"></h1>
+      <div class="title-row">
+        <h1 class="type-title" id="typeTitle"></h1>
+        <button type="button" class="btn-action btn-swap" id="btnSwap" aria-disabled="true" hidden>Swap</button>
+      </div>
 
       <!-- Main Scrollable Form Area -->
       <div class="scroll-pane" id="mainForm"></div>
@@ -141,6 +144,15 @@
               <span class="setting-toggle-sub">Undo brings them back.</span>
             </div>
             <input type="checkbox" id="chkClearCallpadOnClear" class="custom-chk">
+          </label>
+
+          <div class="section-head" style="margin-top:14px;">SIM Swap</div>
+          <label class="setting-toggle-row">
+            <div class="setting-toggle-info">
+              <span>Send swaps automatically</span>
+              <span class="setting-toggle-sub">Skips the Send swap click when everything passes.</span>
+            </div>
+            <input type="checkbox" id="chkSendSwap" class="custom-chk">
           </label>
 
           <div class="section-head" style="margin-top:16px;">Configuration & Data</div>

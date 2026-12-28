@@ -1,12 +1,15 @@
 import { renderIcon } from './icons.js';
 
-export type MessageTone = 'info' | 'success' | 'warn' | 'danger';
+export type MessageTone = 'info' | 'success' | 'warn' | 'danger' | 'advice';
 
-export interface MessageAction { label: string; run: () => void }
+/** `tip` is for the notepad's own tooltip. */
+export interface MessageAction { label: string; run: () => void; tip?: string }
 export interface Message {
   text: string;
   /** Shown before the text, with a tick. The text then stays on one row, cut at the end if it is long. */
   title?: string;
+  /** Another look than the tick, for a title that is not good news: 'you' waits for the agent, 'calm' only tells. */
+  look?: 'you' | 'calm';
   tone?: MessageTone;
   actions?: MessageAction[];
   /** How long it shows. 0 keeps it until it is acted on, closed or cleared, which needs a `key`. */
@@ -169,6 +172,7 @@ export class MessageLine {
     el.classList.toggle('titled', !!message?.title);
     el.classList.toggle('stays', message !== null && message !== this.passing);
     el.dataset.tone = message?.tone ?? 'info';
+    el.dataset.look = message?.look ?? '';
     el.replaceChildren(...(message ? this.parts(message) : []));
     this.fit();
     if (message && message === this.passing) this.startClock();
@@ -186,7 +190,7 @@ export class MessageLine {
     const body = make('div', 'msg-body');
     if (message.title) {
       const title = make('b', 'msg-title');
-      title.innerHTML = renderIcon('Check', { size: 13, strokeWidth: 3 });
+      if (!message.look) title.innerHTML = renderIcon('Check', { size: 13, strokeWidth: 3 });
       title.append(message.title);
       body.append(title);
     }
@@ -197,7 +201,11 @@ export class MessageLine {
     close.innerHTML = renderIcon('X', { size: 14, strokeWidth: 2.4 });
     close.title = 'Close';
     close.setAttribute('aria-label', 'Close');
-    const parts = [body, ...(message.actions ?? []).map(a => button('msg-act', a.label, () => this.act(a.label))), close];
+    const parts = [body, ...(message.actions ?? []).map(a => {
+      const btn = button('msg-act', a.label, () => this.act(a.label));
+      if (a.tip) btn.dataset.tip = a.tip;
+      return btn;
+    }), close];
     if (message === this.passing) {
       const time = make('i', 'msg-time');
       time.style.animationDuration = `${this.left}ms`;

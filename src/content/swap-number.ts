@@ -1,6 +1,6 @@
 /**
- * Fills the empty "Calling Number" box in View 360's own pop-up, once each time it opens. This is the only thing
- * the extension ever writes on the page: no other field, no button, and the form is never submitted.
+ * Fills the empty "Calling Number" box in View 360's own pop-up, once each time it opens. It clicks nothing: only the
+ * Swap button in the notepad does that (see swap.ts).
  */
 const BOX = '[role="dialog"] input[name="calling_number"]';
 /** The pop-up may still be setting up its form when the box first appears. */
@@ -35,8 +35,9 @@ export async function fillCallingNumber(findNumber: () => Promise<string>): Prom
 }
 
 /** The page's own code only notices a value that arrives as an input event. */
-function setLikeTyping(box: HTMLInputElement, value: string): void {
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+export function setLikeTyping(box: HTMLInputElement | HTMLTextAreaElement, value: string): void {
+  const kind = box instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement;
+  const setter = Object.getOwnPropertyDescriptor(kind.prototype, 'value')?.set;
   if (setter) setter.call(box, value);
   else box.value = value;
   box.dispatchEvent(new Event('input', { bubbles: true }));
