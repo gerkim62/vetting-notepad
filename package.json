@@ -1,6 +1,6 @@
 {
   "name": "vetting-notepad",
-  "version": "4.2.2",
+  "version": "4.3.0",
   "packageManager": "pnpm@11.11.0",
   "description": "",
   "main": "index.js",
