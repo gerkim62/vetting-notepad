@@ -8,6 +8,17 @@
     "autoClear": 0
   },
   "typeOrderSince": 22,
+  "lineOffers": {
+    "sw_msisdn": {
+      "notCaller": true,
+      "ownLine": {
+        "type": "sim_upgrade",
+        "label": "SIM Upgrade",
+        "tip": "This is the line they are calling from. To change the SIM of a working line, vet a SIM Upgrade."
+      }
+    },
+    "sk_msisdn": {}
+  },
   "view360Swap": {
     "type": "swap",
     "caller": "sw_callno",
@@ -29,12 +40,19 @@
         "fraud": ["sw_call_fraud"]
       },
       "line": {
+        "active": ["swap_pooled"],
         "golden": ["swap_golden"],
         "whitelist": ["swap_whitelist"],
         "tenure": ["swap_aon_2d"],
         "alert": ["swap_high_alert"],
         "roaming": ["swap_roam"],
         "fraud": ["swap_fraud_loc"]
+      }
+    },
+    "fixable": {
+      "active": {
+        "title": "Check IN DATA",
+        "tip": "Not active on CBS. Check IN DATA:\n• Expired: vet, resume (Life Cycle Resume), then swap\n• Suspended by the customer: vet, resume with the matching reason, then swap\n• Suspended for fraud: don’t resume, refer to RC\n• Pooled or deleted: decline, refer to RC"
       }
     },
     "notForAgents": {
@@ -96,7 +114,8 @@
         ["sw_mpesa_txn2", "sk_mpesa_txn2", "mpu_self_txn2", "unb_mpesa_txn2"],
         ["sw_bundle", "sk_bundle", "mpu_bundle", "unb_bundle"],
         ["sw_bundle_plan", "sk_bundle_plan", "mpu_bundle_plan", "unb_bundle_plan"],
-        ["sw_storo", "sk_storo", "mpu_storo", "unb_storo"]
+        ["sw_storo", "sk_storo", "mpu_storo", "unb_storo"],
+        ["sw_simex", "upg_simex"]
       ]
     }
   },
@@ -123,7 +142,8 @@
           "id": "sw_msisdn",
           "label": "Line to Swap",
           "len": 10,
-          "info": "[SAKA SSCB-0006]\nMust be active on CBS, not pooled/deleted, not self-whitelisted (*100*100#). Line must be off or verified.",
+          "info": "[SAKA SCEK-0002 / SSCB-0006 / BADD-0003]\nMust be active on CBS, not pooled/deleted, not self-whitelisted (*100*100#). Line must be off or verified.\n• Expired: vet, resume with Life Cycle Resume, then swap. Customer tops up the same day.\n• Suspended by the customer: vet, resume with the matching reason, then swap.\n• Suspended for fraud: do not resume.",
+          "infoWas": ["[SAKA SSCB-0006]\nMust be active on CBS, not pooled/deleted, not self-whitelisted (*100*100#). Line must be off or verified."],
           "role": "identifier",
           "phone": true
         },
@@ -449,8 +469,9 @@
           "excludeFromCount": true,
           "compactChip": true,
           "attachTo": "sw_msisdn",
-          "tip": "Line to swap is pooled or deleted, not active on CBS, refer to RC.",
-          "info": "[SAKA SSCB-0006]\nThe line to swap must be active on CBS. A pooled or deleted line shows an error there.",
+          "tip": "Line to swap is pooled or deleted, refer to RC. If they still have the old SIM, vet Pooled Number instead.",
+          "info": "[SAKA SCEK-0002 / SRFB-0005]\nThe line to swap must be active on CBS. A pooled or deleted line shows an error there.\n• New SIM, or the old one is lost or damaged: refer to Retail with their ID.\n• Old SIM still there and its serial matches CRM: the line can be recreated, so vet Pooled Number.\n• Expired is not pooled: resume it, then swap.",
+          "infoWas": ["[SAKA SSCB-0006]\nThe line to swap must be active on CBS. A pooled or deleted line shows an error there."],
           "violationAdvice": "Line to swap is pooled, not active on CBS. Referred customer to Retail Center.",
           "noteText": "Declined, line to swap pooled, visit RC",
           "since": 21
@@ -942,19 +963,23 @@
       ],
       "diyActions": [
         {
-          "id": "diy_pin_manager_334",
-          "label": "DIY PIN Manager (*334#)",
-          "adviceText": "Educated on *334# M-PESA PIN Manager",
-          "smsId": "sms_pin_manager_334"
+          "id": "diy_pin_secondary_334",
+          "label": "PIN Reset",
+          "was": ["PIN Reset (Secondary No.)", "Educated on *334# M-PESA PIN reset via Secondary Number"],
+          "adviceText": "Educated on *334# M-PESA PIN reset",
+          "smsId": "sms_pin_forgot_334",
+          "smsWas": ["sms_pin_secondary_334"],
+          "since": 4
         },
         {
-          "id": "diy_pin_secondary_334",
-          "label": "PIN Reset (Secondary No.)",
-          "adviceText": "Educated on *334# M-PESA PIN reset via Secondary Number",
-          "smsId": "sms_pin_secondary_334",
-          "since": 4
+          "id": "diy_pin_manager_334",
+          "label": "PIN Manager",
+          "was": ["DIY PIN Manager (*334#)"],
+          "adviceText": "Educated on *334# M-PESA PIN Manager",
+          "smsId": "sms_pin_manager_334"
         }
       ],
+      "diyOrderSince": 26,
       "copyTitle": "M-PESA Start Key – Vetting",
       "orderSince": 5,
       "shortName": "Start Key",
@@ -1131,7 +1156,8 @@
       "copyTitle": "Paybill Reversal – Vetting",
       "contacts": {
         "sms": "sms_paybill_rev",
-        "about": "Save an organization’s name and phone. Then paste a customer’s M-\u2060PESA code to copy their reversal SMS.",
+        "smsNoCode": "sms_paybill_contact",
+        "about": "Organizations you save show here, so next time it is one click.",
         "name": "ORGANIZATION",
         "phone": "PHONE",
         "code": "TXN CODE"
@@ -1796,6 +1822,8 @@
           "id": "ar_txnid",
           "label": "Transaction ID",
           "len": 10,
+          "kind": "txn",
+          "mpesaTxn": "tid",
           "info": "[SAKA DSMP-0008 / AMLF-0002]\nOriginal transaction receipt code to be reversed.",
           "role": "identifier",
           "short": "TXN ID"
@@ -1804,6 +1832,7 @@
           "id": "ar_amount",
           "label": "Transaction Amount",
           "len": 0,
+          "mpesaTxn": "amount",
           "info": "[SAKA DSMP-0008]\nAmount of deposit/withdrawal to be reversed.",
           "role": "identifier",
           "kind": "money",
@@ -1996,6 +2025,7 @@
           "id": "atr_txnid",
           "label": "Transaction ID",
           "len": 10,
+          "kind": "txn",
           "mpesaTxn": "receiptNumber",
           "info": "[SAKA MALP-0001]\nM-PESA airtime purchase receipt code.",
           "role": "identifier",
@@ -2161,6 +2191,8 @@
           "id": "ap_tid",
           "label": "Transaction ID (TID)",
           "len": 10,
+          "kind": "txn",
+          "mpesaTxn": "tid",
           "info": "[SAKA DSMP-0008]\nM-PESA Transaction ID for deposit reversals.",
           "role": "identifier",
           "short": "TXN ID"
@@ -2169,6 +2201,7 @@
           "id": "ap_amount",
           "label": "Transaction Amount (KES)",
           "len": 0,
+          "mpesaTxn": "amount",
           "info": "[SAKA DSMP-0008]\nExact transaction amount in KES.",
           "role": "identifier",
           "kind": "money",
@@ -2677,6 +2710,13 @@
           "label": "Report Fraud (333)",
           "smsId": "sms_report_fraud_333",
           "adviceText": "Advised on Reporting Fraud to 333"
+        },
+        {
+          "id": "diy_promo_back_456",
+          "label": "Promos Opt Back (*456#)",
+          "smsId": "sms_promo_back_456",
+          "adviceText": "Advised on *456# to get stopped promos back",
+          "since": 28
         }
       ],
       "shortName": "General"
@@ -2837,6 +2877,7 @@
           "id": "rev_tid",
           "label": "Transaction ID",
           "len": 10,
+          "kind": "txn",
           "mpesaTxn": "tid",
           "info": "[SAKA MRMM-0003]\n10-character alphanumeric transaction reference (e.g. TGI7...).",
           "role": "identifier",
@@ -2873,6 +2914,8 @@
           "id": "rev_recipient",
           "label": "Recipient Number / Till",
           "len": 0,
+          "multiline": true,
+          "maxLines": 3,
           "mpesaTxn": "recipient",
           "info": "[SAKA MRMM-0003 / LBCF-0003]\nParty B phone number, Buy Goods Till number, or Pochi wallet.",
           "role": "identifier",
@@ -2882,6 +2925,8 @@
           "id": "rev_date_time",
           "label": "Date & Time // <30 days",
           "len": 0,
+          "multiline": true,
+          "maxLines": 3,
           "mpesaTxn": "dateTime",
           "info": "[SAKA MRMM-0003 / MALP-0001]\nTransaction must be within last 30 days for M-PESA P2P.",
           "role": "identifier"
@@ -2958,6 +3003,13 @@
           "label": "DIY Till (*100#)",
           "adviceText": "Educated on *100# Buy Goods self-service reversal",
           "smsId": "sms_till_rev_100"
+        },
+        {
+          "id": "diy_hakikisha_back",
+          "label": "Hakikisha Opt Back",
+          "adviceText": "Educated on Hakikisha opt back *234#",
+          "smsId": "sms_hakikisha_back_234",
+          "since": 28
         }
       ],
       "copyTitle": "M-PESA Reversal – Vetting",
@@ -3359,6 +3411,12 @@
       "version": 2
     },
     {
+      "id": "sms_paybill_contact",
+      "title": "Paybill Merchant Contact, No Reversal",
+      "text": "Jambo, kindly contact {ORGANIZATION} on {PHONE} for assistance. Thank you.",
+      "version": 7
+    },
+    {
       "id": "sms_rev_456",
       "title": "M-PESA Self-Service Reversal (456)",
       "text": "Jambo, to reverse a wrong M-PESA transaction, forward the M-PESA message to 456 within 24 hours. Thank you.",
@@ -3443,6 +3501,12 @@
       "version": 2
     },
     {
+      "id": "sms_promo_back_456",
+      "title": "Get Stopped Promos Back (*456#)",
+      "text": "Jambo, to get stopped messages again, dial *456# > Stop > Marketing messages > Check Stopped Marketing Messages > the sender name. Thank you.",
+      "version": 2
+    },
+    {
       "id": "sms_report_fraud_333",
       "title": "Report Fraud or Scam (333)",
       "text": "Dear Customer, to report fraud, forward the fraudulent message to 333, including the number that sent it. Thank you.",
@@ -3461,12 +3525,6 @@
       "id": "sms_inaudible_call",
       "title": "Inaudible Call / Voice Break Reversal",
       "text": "Jambo, sorry we cannot hear you on call. Dial 100, 200 or 234 for assistance or call us from a different phone. To reverse M-PESA forward the message to 456. Thank you.",
-      "version": 2
-    },
-    {
-      "id": "sms_pin_secondary_334",
-      "title": "M-PESA PIN Reset via Secondary Number (*334#)",
-      "text": "Jambo, to reset your M-PESA PIN, dial *334# > My Account > M-PESA PIN Manager > Forgot M-PESA PIN > Enter ID Number > Use Secondary Number. The secondary number must be a Safaricom line registered in your name. Thank you.",
       "version": 2
     },
     {
@@ -3494,10 +3552,21 @@
       "version": 2
     },
     {
+      "id": "sms_hakikisha_back_234",
+      "title": "Hakikisha Opt Back (*234#)",
+      "text": "Jambo, to turn Hakikisha back on, dial *234# > 98 > M-PESA Information > Hakikisha > Opt Back > your M-PESA ID number > Yes. Thank you.",
+      "version": 2
+    },
+    {
       "id": "sms_pin_forgot_334",
       "title": "Forgot M-PESA PIN (*334#)",
-      "text": "Jambo, to reset M-PESA PIN, dial *334# > My Account > M-PESA PIN Manager > Forgot M-PESA PIN > Enter ID > Use Secondary Number or Security Questions. Thank you.",
+      "text": "Jambo, to reset M-PESA PIN, dial *334# > My Account > M-PESA PIN Manager > Forgot M-PESA PIN > Enter ID > Security Questions or Secondary Number in your name.",
+      "replaces": {
+        "id": "sms_pin_secondary_334",
+        "text": "Jambo, to reset your M-PESA PIN, dial *334# > My Account > M-PESA PIN Manager > Forgot M-PESA PIN > Enter ID Number > Use Secondary Number. The secondary number must be a Safaricom line registered in your name. Thank you."
+      },
       "was": [
+        "Jambo, to reset M-PESA PIN, dial *334# > My Account > M-PESA PIN Manager > Forgot M-PESA PIN > Enter ID > Use Secondary Number or Security Questions. Thank you.",
         "Jambo, to reset your M-PESA PIN, dial *334# > My Account > M-PESA PIN Manager > Forgot M-PESA PIN > Enter ID number > Use Secondary Number or Answer Security Questions. The secondary number must be a Safaricom line registered in your name. Thank you."
       ],
       "version": 2
@@ -3510,6 +3579,7 @@
     }
   ],
   "quickNotes": {
+    "beside": "reversal_initiated",
     "extras": [
       {
         "id": "diy",
@@ -3600,6 +3670,12 @@
             "sent": "Hakikisha sent via SMS"
           },
           {
+            "title": "Hakikisha Opt Back",
+            "sms": "sms_hakikisha_back_234",
+            "educated": "Educated on DIY Hakikisha opt back *234#",
+            "sent": "DIY Hakikisha opt back *234# sent via SMS"
+          },
+          {
             "title": "Unlock PIN",
             "sms": "sms_pin_334",
             "educated": "Educated on DIY PIN unlock *334#",
@@ -3673,6 +3749,12 @@
             "sms": "sms_stop_promo_456",
             "educated": "Educated on DIY stop promo SMS *456#",
             "sent": "DIY stop promo SMS *456# sent via SMS"
+          },
+          {
+            "title": "Promos Opt Back",
+            "sms": "sms_promo_back_456",
+            "educated": "Educated on DIY promo SMS opt back *456#",
+            "sent": "DIY promo SMS opt back *456# sent via SMS"
           }
         ]
       }

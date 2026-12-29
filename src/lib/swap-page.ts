@@ -8,6 +8,8 @@ import { hintText, toAmount } from './view360.js';
 export const V360_SWAP_PAGE = 'VPAD_V360_SWAP_PAGE';
 /** Notepad to page: one thing to do in the pop-up. */
 export const V360_SWAP_DO = 'VPAD_V360_SWAP_DO';
+/** The agent clicked the Home button that VetPad adds to the result of a swap. */
+export const V360_SWAP_HOME = 'VPAD_V360_SWAP_HOME';
 
 /** 'none': no pop-up. 'other': one that is not known, which is left alone. */
 export type SwapStep = 'none' | 'other' | 'calling' | 'callerChecks' | 'lineChecks' | 'answers' | 'form' | 'received' | 'result';
@@ -23,6 +25,8 @@ export interface SwapPage {
   /** Barring is on for this line. */
   barred: boolean;
   step: SwapStep;
+  /** It says that it is still working, such as "MSISDN Pre-checks in progress...". */
+  busy: boolean;
   /** The button that goes on can be clicked. */
   ready: boolean;
   /** The calling number that was in the pop-up, nine digits. Kept after its own screen. */
@@ -32,6 +36,8 @@ export interface SwapPage {
   checked: boolean;
   /** View 360 itself says that everything passed. */
   allOk: boolean;
+  /** 360's "Key Comment" above the checks, or ''. */
+  comment: string;
   answers: SwapAnswer[];
   serial: string;
   /** View 360's own words on the last two screens. */
@@ -42,6 +48,8 @@ export interface SwapPage {
 
 export type SwapAction =
   | { do: 'open' }
+  /** Leaves the customer, once the swap is done. */
+  | { do: 'home' }
   | { do: 'proceed'; caller?: string }
   | { do: 'show'; tab: AnswerTab }
   | { do: 'tick'; tab: AnswerTab; key: string; said: string }
@@ -107,12 +115,20 @@ function stepOf(popup: Element): SwapStep {
   return 'other';
 }
 
+const COMMENT = /^Key Comment\s*:?\s*/i;
+/** A comment without its numbers, which differ for each customer. Two with the same words count as the same one. */
+export const commentWords = (comment: string): string => clean(comment).replace(/[\d*]+(?:[ .,:/-]+[\d*]+)*/g, '…');
+export const isSameComment = (a: string, b: string): boolean => commentWords(a).toLowerCase() === commentWords(b).toLowerCase();
+
 /** Every check is a name with an icon right after it. Only the ticked box is known to mean that it passed. */
-function readChecks(popup: Element): { checks: SwapCheck[]; checked: boolean; allOk: boolean } {
+function readChecks(popup: Element): { checks: SwapCheck[]; checked: boolean; allOk: boolean; comment: string } {
   const checks: SwapCheck[] = [];
   let waiting = popup.querySelector('[role="progressbar"]') !== null;
+  let comment = '';
   for (const p of popup.querySelectorAll('p')) {
     const name = clean(p.textContent);
+    // It may have the words of a check in it.
+    if (COMMENT.test(name)) { comment = name.replace(COMMENT, ''); continue; }
     const box = p.parentElement;
     const icon = box?.children.length === 2 && box.firstElementChild === p ? box.querySelector('svg') : null;
     const key = CHECKS.find(([is]) => is.test(name))?.[1] ?? null;
@@ -123,7 +139,7 @@ function readChecks(popup: Element): { checks: SwapCheck[]; checked: boolean; al
   const text = clean(popup.textContent);
   const count = text.match(/Checks passed:\s*(\d+)\s*\/\s*(\d+)/i);
   const saysOk = count ? count[1] === count[2] && Number(count[2]) === checks.length : /Pre-?checks Successful/i.test(text) || /Checks passed:/i.test(text);
-  return { checks, checked: checks.length > 0 && !waiting, allOk: saysOk && checks.every(c => c.ok) };
+  return { checks, checked: checks.length > 0 && !waiting, allOk: saysOk && checks.every(c => c.ok), comment };
 }
 
 /** The button that ticks an answer. Once ticked it is disabled, with a cross beside it. */
@@ -183,9 +199,10 @@ function openLine(doc: Document): string {
 export function readSwapPage(doc: Document): SwapPage {
   const popup = findPopup(doc);
   const page: SwapPage = {
-    line: openLine(doc), barred: isBarred(doc) === true, step: popup ? stepOf(popup) : 'none', ready: false, caller: '',
-    checks: [], checked: false, allOk: false, answers: [], serial: '', says: '', swapped: false
+    line: openLine(doc), barred: isBarred(doc) === true, step: popup ? stepOf(popup) : 'none', busy: false, ready: false, caller: '',
+    checks: [], checked: false, allOk: false, comment: '', answers: [], serial: '', says: '', swapped: false
   };
+  if (popup && page.step === 'other') page.busy = [...popup.querySelectorAll('p')].some(p => /\bin progress\b/i.test(clean(p.textContent)));
   if (!popup || page.step === 'other') return page;
   const next = findProceed(popup);
   page.ready = !!next && isUsable(next);

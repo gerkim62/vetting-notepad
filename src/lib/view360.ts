@@ -278,6 +278,7 @@ export function unsureText(key: string, typed: string, ref: V360Ref): string {
 const nameKey = (s: string): string => s.toUpperCase().replace(/['’`.]/g, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean).sort().join(' ');
 const idKey = (s: string): string => s.toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^0+/, '');
 
+/** The table starts at 1, so with nothing in the account only 0 is right. */
 function balanceMargin(actual: number): number {
   if (actual < 1) return 0;
   if (actual <= 100) return 10;
@@ -286,17 +287,28 @@ function balanceMargin(actual: number): number {
   return actual * 0.1;
 }
 
+/** What the customer said, where "2k" is 2000. Two amounts, such as "50 or 60", are no answer that can be checked. */
+function saidAmount(typed: string): number | null {
+  const [first, ...more] = typed.replace(/,/g, '').match(/\d+(?:\.\d+)?(?:\s*k\b)?/gi) ?? [];
+  if (!first || more.length > 0) return null;
+  return Number.parseFloat(first) * (/k$/i.test(first) ? 1000 : 1);
+}
+
 type Matcher = (typed: string, actual: string) => boolean | null;
 const same = (key: (s: string) => string | null): Matcher => (typed, actual) => {
   const a = key(typed), b = key(actual);
   return a && b ? a === b : null;
 };
-const amount = (margin: (actual: number) => number): Matcher => (typed, actual) => {
-  const a = toAmount(typed), b = toAmount(actual);
-  if (a === null || b === null) return null;
-  const diff = Math.abs(a - b);
-  // Customers leave out the cents.
-  return diff < 1 || diff <= margin(b);
+/** The same amount. Customers leave out the cents, so 1500 is right for 1500.75, and 0 for 0.40. */
+const exact: Matcher = (typed, actual) => {
+  const a = saidAmount(typed), b = toAmount(actual);
+  return a === null || b === null ? null : a === b || a === Math.trunc(b);
+};
+const balance: Matcher = (typed, actual) => {
+  const isExact = exact(typed, actual);
+  if (isExact !== false) return isExact;
+  const a = saidAmount(typed), b = toAmount(actual);
+  return a !== null && b !== null && Math.abs(a - b) <= balanceMargin(b);
 };
 const phone = same(s => { const d = last9(s); return d.length === 9 ? d : null; });
 
@@ -305,10 +317,9 @@ const MATCHERS: Record<string, Matcher> = {
   idNumber: same(idKey),
   yob: same(s => s.match(/\b(?:19|20)\d\d\b/)?.[0] ?? null),
   fdns: phone,
-  mpesaBalance: amount(balanceMargin),
-  // SAKA gives no margin for airtime, so another amount is left to the agent.
-  airtimeBalance: (typed, actual) => amount(() => 0)(typed, actual) || null,
-  fulizaLimit: amount(() => 0), mshwariLimit: amount(() => 0), kcbLimit: amount(() => 0),
+  // SAKA VMDA-0001: one table of margins for both balances, and "Accurate figure is required" for the limits.
+  mpesaBalance: balance, airtimeBalance: balance,
+  fulizaLimit: exact, mshwariLimit: exact, kcbLimit: exact,
   lineRegDate: same(monthYear), mpesaRegDate: same(monthYear),
 };
 

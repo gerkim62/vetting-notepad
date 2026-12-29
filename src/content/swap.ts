@@ -1,10 +1,12 @@
 /**
  * The only part that clicks in View 360. It does one thing at a time, and only when the notepad asks for it after the
- * agent clicked Swap: open the SIM Swap pop-up, click its Proceed, tick an answer, fill in the form or send it.
+ * agent clicked Swap: open the SIM Swap pop-up, click its Proceed, tick an answer, fill in the form or send it. After
+ * a swap that is done it also closes the result and opens View 360's Home, when the agent clicks Home. That button is
+ * in the notepad, and this adds one beside Close as well.
  * Before each one it checks that the same customer is still open and that the pop-up is still on the same screen.
  */
 import {
-  V360_SWAP_PAGE, findAnswer, findPopup, findProceed, findTab, findTile, isBarred, isUsable, nine, readSwapPage, sameText,
+  V360_SWAP_DO, V360_SWAP_HOME, V360_SWAP_PAGE, findAnswer, findPopup, findProceed, findTab, findTile, isBarred, isUsable, nine, readSwapPage, sameText,
   type SwapCommand, type SwapPage, type SwapReply
 } from '../lib/swap-page.js';
 import { verdict } from '../lib/view360.js';
@@ -16,6 +18,10 @@ const LOOK_MS = 60;
 const WAIT_MS = 6000;
 const STEP_MS = 50;
 const MIN_SERIAL = 12;
+const HOME = '/home';
+const HOME_ID = 'vpad-go-home';
+/** Longer than View 360 took to open Home. After that the page is loaded instead, as when its address is typed. */
+const HOME_MS = 3000;
 
 /** What the last screens showed. They are gone from later ones, but still count for this swap. */
 let caller = '';
@@ -44,6 +50,7 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 async function tell(): Promise<void> {
   watchPopup();
   const page = look();
+  ensureHome(page);
   const now = JSON.stringify(page);
   if (now === told) return;
   told = now;
@@ -74,8 +81,8 @@ document.addEventListener('input', e => {
 }, true);
 
 const pause = (ms: number): Promise<void> => new Promise(resolve => { setTimeout(resolve, ms); });
-async function until<T>(find: () => T | null | undefined | false): Promise<T | null> {
-  for (const end = Date.now() + WAIT_MS; ;) {
+async function until<T>(find: () => T | null | undefined | false, ms = WAIT_MS): Promise<T | null> {
+  for (const end = Date.now() + ms; ;) {
     const found = find();
     if (found) return found;
     if (Date.now() >= end) return null;
@@ -118,7 +125,53 @@ function fillForm(popup: HTMLElement, serial: string, comments: string): boolean
   return true;
 }
 
+const findClose = (popup: Element): HTMLButtonElement | undefined =>
+  [...popup.querySelectorAll('button')].find(b => /^close$/i.test(b.textContent?.trim() ?? ''));
+
+/** Puts Home beside Close once a swap is done, and looks like it. Safe to repeat: it restores what a redraw removed. */
+function ensureHome(page: SwapPage): void {
+  const old = document.getElementById(HOME_ID);
+  const popup = page.swapped ? findPopup(document) : null;
+  const close = popup && findClose(popup);
+  if (old && old.previousElementSibling === close) return;
+  old?.remove();
+  if (!close) return;
+  const home = document.createElement('button');
+  home.id = HOME_ID;
+  home.type = 'button';
+  home.textContent = 'Home';
+  // Without the classes for a button that is focused or turned off.
+  home.className = [...close.classList].filter(c => !c.startsWith('Mui-')).join(' ');
+  home.style.marginLeft = '8px';
+  home.addEventListener('click', () => {
+    home.disabled = true;
+    // No answer means that no notepad window is open.
+    void chrome.runtime.sendMessage({ type: V360_SWAP_HOME }).catch(() => null);
+    void doInSwap({ type: V360_SWAP_DO, line: page.line, step: 'result', do: 'home' }).then(reply => { home.disabled = reply.ok; });
+  });
+  close.after(home);
+  // A Close as wide as the window leaves no room beside it.
+  if (home.offsetTop > close.offsetTop) home.style.margin = '8px 0 0';
+}
+
+/** Opens Home. The only window it closes is the one with the result of a swap. */
+async function goHome(c: SwapCommand): Promise<boolean> {
+  const page = look();
+  if (page.line !== c.line) return false;
+  const popup = findPopup(document);
+  if (popup) {
+    const close = page.step === 'result' && findClose(popup);
+    if (!close) return false;
+    close.click();
+    if (!await until(() => !findPopup(document))) return false;
+  }
+  document.dispatchEvent(new Event('vpad-go-home'));
+  if (!await until(() => location.pathname === HOME, HOME_MS)) location.assign(HOME);
+  return true;
+}
+
 async function run(c: SwapCommand): Promise<boolean> {
+  if (c.do === 'home') return goHome(c);
   if (c.do === 'open') {
     if (look().line !== c.line || findPopup(document)) return false;
     const tile = findTile(document);

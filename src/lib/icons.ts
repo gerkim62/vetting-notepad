@@ -6,6 +6,7 @@
 import {
   AlertCircle,
   AlertTriangle,
+  ArrowRight,
   Ban,
   Bookmark,
   BookmarkX,
@@ -61,6 +62,7 @@ const NOTEBOOK: IconNode = [
 export const SUPPORTED_ICONS: Record<string, IconNode> = {
   AlertCircle,
   AlertTriangle,
+  ArrowRight,
   Ban,
   Bookmark,
   BookmarkX,
@@ -108,6 +110,7 @@ export const SUPPORTED_ICONS: Record<string, IconNode> = {
   // kebab-case mappings for data-lucide attributes or kebab-case calls
   'alert-circle': AlertCircle,
   'alert-triangle': AlertTriangle,
+  'arrow-right': ArrowRight,
   'ban': Ban,
   'bookmark': Bookmark,
   'bookmark-x': BookmarkX,

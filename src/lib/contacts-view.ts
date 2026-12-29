@@ -1,59 +1,83 @@
 import {
-  addContact, contactPhone, dayOf, emptyBook, findCode, findContacts, initials, isCode, nameKey, otherContacts,
-  removeContact, sameName, startDay, topContacts, type Contact, type ContactBook
+  addParts, choices, emptyDraft, findParts, finishCodes, finishPhones, isBlank, listed, LONGEST_NAME, pickContact, sameDraft, saveState, typeOrg,
+  type Draft
+} from './contact-draft.js';
+import {
+  addContact, dayOf, emptyBook, initials, nameKey, otherContacts, removeContact, sameName, startDay, topContacts,
+  type Contact, type ContactBook
 } from './contacts.js';
 import { renderIcon } from './icons.js';
-import { escapeHtml } from './utils.js';
+import { escapeHtml, smsCount } from './utils.js';
 
 interface SayAction { label: string; run: () => void }
 
 export interface ContactsDeps {
-  /** Says what the contacts are for, while nothing is saved. */
+  /** Says what the saved list is for, while it is empty. */
   about: () => string;
   load: () => Promise<ContactBook>;
   save: (book: ContactBook) => Promise<unknown>;
-  /** The code belongs to the customer, so it is kept with the customer's details and not here. */
-  getCode: () => string;
-  setCode: (code: string) => void;
+  /** The boxes belong to the customer, so they are kept with the customer's details and not here. */
+  getDraft: () => Draft;
+  /** `isPicked`: nothing but a saved organization, which takes one click to put back. */
+  setDraft: (draft: Draft, isPicked: boolean) => void;
+  /** The SMS. Without a code it only gives the contact details. */
+  smsText: (org: string, phones: string, codes: string, isMany: boolean) => string;
   /** Copies the SMS. False when the clipboard refused it. */
-  copy: (contact: Contact, code: string) => Promise<boolean>;
+  copy: (text: string, draft: Draft) => Promise<boolean>;
+  setReady: (isReady: boolean) => void;
+  focusCopy: () => void;
+  countPaste: () => void;
   say: (text: string, action?: SayAction) => void;
 }
 
-type Mode = 'pick' | 'new' | 'edit';
+const FIELDS = ['codes', 'org', 'phones', 'paybill'] as const;
+type Field = typeof FIELDS[number];
+const isField = (name: string | undefined): name is Field => FIELDS.some(f => f === name);
+const LISTS = [
+  { field: 'codes', text: 'codeText', hint: 'Only for a reversal', wrong: 'Not an M-PESA code' },
+  { field: 'phones', text: 'phoneText', hint: '07… or 020…', wrong: 'Not a phone number' }
+] as const;
+const BURST_MS = 1000;
+const MOST_STEPS = 100;
+/** Stand in for what is still missing in the preview. */
+const GAPS = { '\u0001': 'organization', '\u0002': 'phone', '\u0003': 'code' };
 
-const samePhone = (a: string, b: string): boolean => a === b || (a.length > 8 && a.slice(-9) === b.slice(-9));
-
-const box = (id: string, label: string, hint: string, extra = ''): string => `
-  <div class="ct-box"><input id="${id}" placeholder="${hint}" aria-label="${label}" autocomplete="off" spellcheck="false" ${extra}>
-  <button type="button" tabindex="-1" data-paste="${id}" title="Paste" aria-label="Paste ${label.toLowerCase()}">${renderIcon('ClipboardPaste', { size: 18 })}</button></div>`;
+const row = (field: Field, label: string, extra: string, isNeeded: boolean): string => `
+  <div class="item-row" data-field="${field}">
+    <div class="field-container"><div class="material-field expanded has-value">
+      <label class="mat-label" for="ct-${field}"><span class="mat-label-text"><span class="mat-label-main">${label}</span>${isNeeded ? ' <span class="req-mark">*</span>' : ''}</span></label>
+      <div class="ct-meta"></div>
+      <div class="ct-chips"><input id="ct-${field}" data-in="${field}" autocomplete="off" spellcheck="false" ${extra}></div>
+      <div class="mat-underline-continuous"></div>
+    </div></div>
+    <button type="button" class="paste-btn" tabindex="-1" data-paste="${field}" data-tip="Paste" aria-label="Paste ${label}">${renderIcon('ClipboardPaste', { size: 12 })}</button>
+  </div>`;
 
 const HTML = `
-  <div class="ct-list">
-    <div class="ct-search">${renderIcon('Search', { size: 16 })}<input id="ctSearch" placeholder="Search" aria-label="Search organization or number" autocomplete="off" spellcheck="false"></div>
+  <div class="ct-main">
+    ${row('codes', 'M-PESA codes', '', false)}
+    ${row('org', 'Organization', `placeholder="Name, paybill or phone" maxlength="${LONGEST_NAME}"`, true)}
+    ${row('phones', 'Phones', 'inputmode="tel"', true)}
+    ${row('paybill', 'Paybill number', 'placeholder="Optional" inputmode="numeric" maxlength="7"', false)}
     <div id="ctList"></div>
   </div>
-  <form class="ct-dock" id="ctDock" hidden>
-    <div class="ct-who"><span><b id="ctTitle"></b><small id="ctNumber"></small></span><button type="button" id="ctClose" aria-label="Close">${renderIcon('X', { size: 16 })}</button></div>
-    <div class="ct-group">${box('ctName', 'Organization', 'Organization')}
-    ${box('ctPhone', 'Phone', 'Phone', 'inputmode="tel"')}
-    ${box('ctCode', 'M-PESA code', 'M-PESA code', 'maxlength="10"')}</div>
-    <div class="ct-end">
-      <button type="button" class="ct-link" id="ctEdit">Edit</button>
-      <button type="button" class="ct-link" id="ctRemove">Remove</button>
-      <button class="ct-go" id="ctGo">${renderIcon('Copy', { size: 17 })}${renderIcon('Check', { size: 17 })}<span id="ctGoText">Copy Text</span></button>
-    </div>
-  </form>`;
+  <div class="ct-sms" id="ctSms" hidden></div>`;
 
-/** The saved contacts of one type: pick an organization, add the M-PESA code, copy the SMS. */
+const plural = (count: number, word: string): string => (count ? `${count} ${word}${count > 1 ? 's' : ''}` : '');
+
+/** Boxes for the SMS that sends a customer to an organization, with the saved organizations below them. */
 export class ContactsView {
   private book = emptyBook();
-  private mode: Mode = 'pick';
-  private currentId = '';
+  private draft = emptyDraft();
+  /** The SMS as it would be copied now. Empty while something is missing. */
+  private sms = '';
   private marked = 0;
-  /** The code of the last copied SMS. The next pick starts without it. */
-  private sent = '';
-  private copiedTimer: ReturnType<typeof setTimeout> | undefined;
+  /** What was just added, to show it for a moment. */
+  private shownChips = new Set<string>();
+  private past: Draft[] = [];
+  private future: Draft[] = [];
+  private burst = { kind: '', at: 0 };
+  private wasFocusedByClick = false;
 
   constructor(private readonly root: HTMLElement, private readonly deps: ContactsDeps) {
     root.innerHTML = HTML;
@@ -62,275 +86,380 @@ export class ContactsView {
 
   /** Shows the view. Called again whenever the customer's details changed. */
   async render(focus = false): Promise<void> {
-    if (this.code.value.trim().toUpperCase() !== this.deps.getCode()) this.code.value = this.deps.getCode();
-    this.showDock();
-    this.book = await this.deps.load();
-    // The circles only change while nothing is picked.
-    if (this.dock.hidden && startDay(this.book, dayOf(new Date()))) await this.deps.save(this.book);
-    this.showList();
-    if (focus) this.search.focus();
-  }
-
-  /** Closes the panel. Returns whether it was open. */
-  close(): boolean {
-    if (this.dock.hidden) return false;
-    this.currentId = '';
-    this.mode = 'pick';
-    this.dock.hidden = true;
-    this.search.value = '';
-    this.marked = 0;
-    this.showDock();
-    this.showList();
-    this.search.focus();
-    return true;
-  }
-
-  /** A new customer: closes a picked contact, but keeps one that is still being typed. */
-  nextCustomer(): void {
-    if (this.mode === 'pick' && !this.dock.hidden) this.close();
-  }
-
-  submit(): void {
-    if (this.dock.hidden) this.deps.say('Pick an organization first');
-    else if (this.go.disabled) this.deps.say(this.hasDetails() ? 'Add the M-PESA code' : 'Add the organization and phone');
-    else this.dock.requestSubmit();
-  }
-
-  /** Takes the code out of any text. Says so when there is none. */
-  takeCode(text: string): boolean {
-    const code = findCode(text);
-    if (!code) {
-      this.deps.say('No M-PESA code in what you copied');
-      return false;
+    const draft = this.deps.getDraft();
+    if (!sameDraft(draft, this.draft)) {
+      this.past = [];
+      this.future = [];
+      this.draft = draft;
     }
-    this.code.value = code;
-    this.onInput();
-    return true;
+    this.draw();
+    this.book = await this.deps.load();
+    // The order only changes while nothing is picked.
+    if (isBlank(this.draft) && startDay(this.book, dayOf(new Date()))) await this.deps.save(this.book);
+    this.draw();
+    if (focus) this.focusNext();
   }
 
+  /** Copies the SMS, or says what is missing and goes there. */
+  submit(): void {
+    this.finish('codes');
+    this.finish('phones');
+    const { codeText, phoneText, org, phones } = this.draft;
+    // A code that is not whole must not be left out silently: the SMS would no longer be about a reversal.
+    if (codeText.trim()) this.stop('Not an M-PESA code', 'codes');
+    else if (!nameKey(org)) this.stop('Add the organization', 'org');
+    else if (phoneText.trim()) this.stop('Not a phone number', 'phones');
+    else if (phones.length === 0) this.stop('Add a phone', 'phones');
+    else void this.copy();
+  }
+
+  async pasteFrom(field?: Field): Promise<void> {
+    let text: string;
+    try {
+      text = await navigator.clipboard.readText();
+    } catch {
+      this.input(field ?? 'codes').focus();
+      this.deps.say('Press Ctrl+V to paste');
+      return;
+    }
+    this.take(text, field);
+  }
+
+  /** Sorts what was copied into the boxes, whichever box it was pasted in. Nothing that is there is lost. */
+  take(text: string, field?: Field): void {
+    this.deps.countPaste();
+    const before = this.draft;
+    const found = findParts(text);
+    if (field === 'org' && !found.org && !found.codes.length && !found.phones.length && !found.paybill) found.org = text.replace(/\s+/g, ' ').trim().slice(0, LONGEST_NAME);
+    if (field === 'phones' && !found.phones.length) {
+      const { phones, phoneText } = finishPhones({ ...emptyDraft(), phoneText: text.trim() }, false);
+      if (!phoneText) found.phones = phones;
+    }
+    const next = addParts(before, this.book, found, field === 'org');
+    const hasFound = found.codes.length + found.phones.length > 0 || found.paybill !== '' || found.org !== '';
+    if (!hasFound) this.deps.say(!text.trim() ? 'Nothing to paste' : field === 'codes' ? 'No M-PESA code in what you copied' : field === 'phones' ? 'Not a phone number' : 'Nothing to use in what you copied');
+    else if (sameDraft(next, before)) this.deps.say('Already there');
+    else {
+      this.change(next);
+      const added = [next.org !== before.org ? next.org : '', plural(next.codes.length - before.codes.length, 'code'),
+        plural(next.phones.filter(p => !before.phones.includes(p)).length, 'phone'), next.paybill !== before.paybill ? `paybill ${next.paybill}` : ''].filter(Boolean);
+      this.sayWithUndo(`Added ${added.join(', ')}`, before);
+    }
+    if (hasFound) this.focusNext();
+  }
+
+  private input(field: Field): HTMLInputElement { return this.el<HTMLInputElement>(`ct-${field}`); }
   private el<T extends HTMLElement>(id: string): T {
     const found = this.root.querySelector<T>(`#${id}`);
     if (!found) throw new Error(`Missing #${id}`);
     return found;
   }
-  private get search() { return this.el<HTMLInputElement>('ctSearch'); }
-  private get dock() { return this.el<HTMLFormElement>('ctDock'); }
-  private get name() { return this.el<HTMLInputElement>('ctName'); }
-  private get phone() { return this.el<HTMLInputElement>('ctPhone'); }
-  private get code() { return this.el<HTMLInputElement>('ctCode'); }
-  private get go() { return this.el<HTMLButtonElement>('ctGo'); }
-  private get current() { return this.book.contacts.find(c => c.id === this.currentId); }
-  private hasDetails(): boolean { return nameKey(this.name.value) !== '' && contactPhone(this.phone.value) !== ''; }
+  private rows(): Contact[] { return choices(this.draft, this.book, [...topContacts(this.book), ...otherContacts(this.book)]).list; }
+
+  private stop(text: string, field: Field): void {
+    this.deps.say(text);
+    this.input(field).focus();
+  }
+
+  /** The first box that still needs something, or the Copy button. */
+  private focusNext(): void {
+    const { codes, org, phones } = this.draft;
+    if (codes.length && !nameKey(org)) this.input('org').focus();
+    else if (!codes.length) this.input('codes').focus();
+    else if (!phones.length) this.input('phones').focus();
+    else this.deps.focusCopy();
+  }
+
+  private put(draft: Draft): void {
+    this.draft = draft;
+    this.deps.setDraft(draft, this.isOnlyPicked());
+    this.draw();
+  }
+  private isOnlyPicked(): boolean {
+    const { codes, codeText, phoneText } = this.draft;
+    return !codes.length && !codeText && !phoneText && saveState(this.draft, this.book) === 'saved';
+  }
+
+  /** `kind`: typing in one box, which is one step for Ctrl+Z while it goes on. */
+  private change(next: Draft, kind = ''): void {
+    if (sameDraft(next, this.draft)) return;
+    const at = Date.now();
+    if (!kind || kind !== this.burst.kind || at - this.burst.at > BURST_MS) {
+      this.past.push(this.draft);
+      if (this.past.length > MOST_STEPS) this.past.shift();
+    }
+    this.burst = { kind, at };
+    this.future = [];
+    this.put(next);
+  }
+  private step(isRedo: boolean): void {
+    const [from, to] = isRedo ? [this.future, this.past] : [this.past, this.future];
+    const next = from.pop();
+    if (!next) return;
+    to.push(this.draft);
+    this.burst.kind = '';
+    this.put(next);
+  }
+
+  private sayWithUndo(text: string, before: Draft): void {
+    const steps = this.past;
+    this.deps.say(text, { label: 'Undo', run: () => {
+      // Not for the next customer.
+      if (steps === this.past) this.change(before);
+    } });
+  }
+
+  private finish(field: Field): void {
+    if (field === 'codes') this.change(finishCodes(this.draft));
+    else if (field === 'phones') this.change(finishPhones(this.draft, false));
+    else if (field === 'org') {
+      const same = sameName(this.book, this.draft.org);
+      if (same && this.draft.phones.length === 0) this.change(pickContact(this.draft, this.book, same));
+    }
+  }
+
+  private pick(contact: Contact): void {
+    this.marked = 0;
+    this.change(pickContact(this.draft, this.book, contact));
+    this.focusNext();
+  }
 
   private bind(): void {
-    this.search.addEventListener('input', () => { this.marked = 0; this.showList(); });
-    this.search.addEventListener('keydown', e => this.onSearchKey(e));
-    this.el('ctList').addEventListener('click', e => {
-      const button = e.target instanceof Element ? e.target.closest<HTMLElement>('button') : null;
-      if (!button) return;
-      const { contact } = button.dataset;
-      if (!contact && this.mode === 'new' && !this.search.value.trim()) this.close();
-      else if (!contact) this.open('new', '', this.search.value.trim());
-      else if (contact === this.currentId && this.mode === 'pick') this.close();
-      else this.open('pick', contact);
+    this.root.addEventListener('click', e => this.onClick(e));
+    this.root.addEventListener('input', e => { if (e.target instanceof HTMLInputElement) this.onInput(e.target); });
+    this.root.addEventListener('keydown', e => { if (e.target instanceof HTMLInputElement) this.onKey(e, e.target); });
+    this.root.addEventListener('focusin', e => { this.wasFocusedByClick = e.target === this.input('org'); });
+    this.root.addEventListener('focusout', e => {
+      const field = e.target instanceof HTMLInputElement ? e.target.dataset.in : undefined;
+      if (!isField(field)) return;
+      this.finish(field);
+      // Only now is a half-typed value wrong.
+      requestAnimationFrame(() => this.draw());
     });
-    for (const input of [this.name, this.phone, this.code]) {
-      input.addEventListener('input', () => this.onInput());
-      input.addEventListener('paste', e => {
-        e.preventDefault();
-        this.paste(input, e.clipboardData?.getData('text') ?? '');
-      });
-    }
-    this.root.querySelectorAll<HTMLElement>('[data-paste]').forEach(button => button.addEventListener('click', () => { void this.pasteInto(button.dataset.paste ?? ''); }));
-    this.el('ctEdit').addEventListener('click', () => {
-      this.mode = 'edit';
-      this.showDock();
-      this.phone.focus();
-    });
-    this.el('ctClose').addEventListener('click', () => { this.close(); });
-    this.el('ctRemove').addEventListener('click', () => { void this.remove(); });
-    this.dock.addEventListener('submit', e => {
+    this.root.addEventListener('paste', e => {
+      const field = e.target instanceof HTMLInputElement ? e.target.dataset.in : undefined;
+      if (!isField(field)) return;
+      const text = e.clipboardData?.getData('text') ?? '';
+      const found = findParts(text);
+      // A name goes in where the cursor is, as anywhere else.
+      if (field === 'org' && !found.codes.length && !found.phones.length && !found.paybill && !/\n/.test(text.trim())) return;
       e.preventDefault();
-      if (!this.go.disabled) void this.finish();
+      this.take(text, field);
     });
   }
 
-  private open(mode: Mode, id = '', typed = ''): void {
-    if (this.sent && this.sent === this.deps.getCode()) this.deps.setCode('');
-    this.code.value = this.deps.getCode();
-    this.mode = mode;
-    this.currentId = id;
-    this.search.value = '';
+  private onClick(e: MouseEvent): void {
+    const target = e.target instanceof Element ? e.target : null;
+    const button = target?.closest<HTMLElement>('button');
+    if (!button) {
+      const org = this.input('org');
+      // The first click marks the whole name, so that another one can be typed over it.
+      if (target === org && this.wasFocusedByClick && org.selectionStart === org.selectionEnd) org.select();
+      this.wasFocusedByClick = false;
+      if (target !== org) target?.closest('.ct-chips')?.querySelector('input')?.focus();
+      return;
+    }
+    const { paste, chip, contact, remove, save } = button.dataset;
+    if (isField(paste)) void this.pasteFrom(paste);
+    else if (chip) this.removeChip(chip);
+    else if (save) void this.save(save === 'new');
+    else if (remove) void this.remove(remove);
+    else if (contact) {
+      const found = this.book.contacts.find(c => c.id === contact);
+      if (found) this.pick(found);
+    }
+  }
+
+  private removeChip(value: string): void {
+    const before = this.draft;
+    const field = before.codes.includes(value) ? 'codes' : 'phones';
+    this.change({ ...before, [field]: before[field].filter(x => x !== value) });
+    this.input(field).focus();
+    this.sayWithUndo(`${value} removed`, before);
+  }
+
+  private onInput(input: HTMLInputElement): void {
+    const field = input.dataset.in;
+    if (!isField(field)) return;
     this.marked = 0;
-    this.dock.hidden = false;
-    const isNumber = contactPhone(typed) !== '';
-    this.name.value = this.current?.name ?? (isNumber ? '' : typed);
-    this.phone.value = this.current?.phone ?? (isNumber ? typed : '');
-    this.showDock();
-    this.showList();
-    this.root.querySelector('.sel')?.scrollIntoView?.({ block: 'nearest' });
-    (mode === 'pick' ? this.code : this.name.value ? this.phone : this.name).focus();
+    const { draft } = this;
+    if (field === 'org') this.change(typeOrg(draft, this.book, input.value), field);
+    else if (field === 'paybill') this.change({ ...draft, paybill: input.value.replace(/\D/g, '') }, field);
+    else if (field === 'codes') {
+      const typed = { ...draft, codeText: input.value };
+      const done = finishCodes(typed);
+      this.change(done.codes.length > draft.codes.length || !done.codeText ? done : typed, field);
+    } else this.change(finishPhones({ ...draft, phoneText: input.value }, true), field);
+    // Cleaned, or already there.
+    this.draw();
   }
 
-  private showDock(): void {
-    const { mode, current } = this;
-    const part = (input: HTMLElement, on: boolean) => { input.closest<HTMLElement>('.ct-box')?.toggleAttribute('hidden', !on); };
-    part(this.name, mode !== 'pick');
-    part(this.phone, mode !== 'pick');
-    part(this.code, mode !== 'edit');
-    this.el('ctTitle').textContent = mode === 'new' ? 'New contact' : mode === 'edit' ? `Edit ${current?.name ?? ''}` : current?.name ?? '';
-    this.el('ctNumber').textContent = mode === 'pick' ? current?.phone ?? '' : '';
-    this.el('ctEdit').hidden = mode !== 'pick';
-    this.el('ctRemove').hidden = mode !== 'edit';
-    this.showButton();
-    // Messages sit right above the panel.
-    document.body.style.setProperty('--dock', `${this.dock.hidden ? 0 : this.dock.offsetHeight}px`);
-    document.body.classList.toggle('dock-open', !this.dock.hidden);
-  }
-
-  private showButton(copied = false): void {
-    clearTimeout(this.copiedTimer);
-    this.go.classList.toggle('done', copied);
-    this.el('ctGoText').textContent = copied ? 'Copied' : this.mode === 'edit' ? 'Save' : this.mode === 'new' ? 'Save & Copy' : 'Copy Text';
-    this.go.disabled = !this.hasDetails() || (this.mode !== 'edit' && !isCode(this.code.value.trim().toUpperCase()));
-    if (copied) this.copiedTimer = setTimeout(() => this.showButton(), 1500);
-  }
-
-  private showList(): void {
-    const query = this.search.value.trim();
-    const circle = (c: Contact) => {
-      const text = initials(c.name);
-      return `<span class="ct-av${text.length > 3 ? ' long' : ''}" style="--h:${c.hue}" aria-hidden="true">${escapeHtml(text)}</span>`;
-    };
-    const sel = (on: boolean) => (on ? ' sel' : '');
-    const row = (c: Contact, i: number) => `<button type="button" class="${query && i === this.marked ? 'cur' : ''}${sel(c.id === this.currentId)}" data-contact="${escapeHtml(c.id)}">${circle(c)}<span class="ct-text"><b>${escapeHtml(c.name)}</b><small>${escapeHtml(c.phone)}</small></span></button>`;
-    const plus = `<span class="ct-plus">${renderIcon('Plus', { size: 18 })}</span>`;
-    const list = this.el('ctList');
-    if (query) {
-      const found = findContacts(this.book, query);
-      this.marked = Math.max(0, Math.min(this.marked, found.length - 1));
-      list.innerHTML = `<div class="ct-rows">${found.map(row).join('') || `<button type="button" class="ct-new">${plus}<b>Add ${escapeHtml(query)}</b></button>`}</div>`;
+  private onKey(e: KeyboardEvent, input: HTMLInputElement): void {
+    const field = input.dataset.in;
+    if (!isField(field) || e.isComposing) return;
+    const key = e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (key === 'z' || (key === 'y' && !e.shiftKey))) {
+      e.preventDefault();
+      this.step(key === 'y' || e.shiftKey);
       return;
     }
-    const first = this.book.contacts.length === 0;
-    this.root.classList.toggle('first', first);
-    if (first) {
-      list.innerHTML = `<div class="ct-empty"><span class="ct-plus">${renderIcon('Users', { size: 26 })}</span><b>No contacts yet</b><small></small><button type="button">New contact</button></div>`;
-      const about = list.querySelector('small');
-      if (about) about.textContent = this.deps.about();
-      return;
-    }
-    const others = otherContacts(this.book);
-    const adding = this.mode === 'new' && !this.dock.hidden;
-    list.innerHTML = `<div class="ct-rows">${topContacts(this.book).map(row).join('')}<button type="button" class="ct-new${sel(adding)}">${plus}<b>New contact</b></button></div>${
-      others.length ? `<h3>Others</h3><div class="ct-rows">${others.map(row).join('')}</div>` : ''}`;
-  }
-
-  private onSearchKey(e: KeyboardEvent): void {
-    const query = this.search.value.trim();
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      this.marked += e.key === 'ArrowDown' ? 1 : -1;
-      this.showList();
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Backspace' && !input.value && (field === 'codes' || field === 'phones')) {
+      const last = this.draft[field].at(-1);
+      if (!last) return;
+      e.preventDefault();
+      // Back into the box without its last character, so that one wrong character is not a whole value again.
+      this.change({ ...this.draft, [field]: this.draft[field].slice(0, -1), [field === 'codes' ? 'codeText' : 'phoneText']: last.slice(0, -1) });
+    } else if (field === 'org' && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      e.preventDefault();
+      this.marked = Math.max(0, Math.min(this.marked + (e.key === 'ArrowDown' ? 1 : -1), this.rows().length - 1));
+      this.draw();
       this.root.querySelector('.cur')?.scrollIntoView?.({ block: 'nearest' });
-    } else if (e.key === 'Enter' && query && !e.ctrlKey && !e.metaKey) {
-      const found = findContacts(this.book, query)[this.marked];
-      if (found) this.open('pick', found.id);
-      else this.open('new', '', query);
-    } else return;
-    e.preventDefault();
-  }
-
-  private onInput(): void {
-    this.deps.setCode(this.code.value.trim().toUpperCase());
-    this.showButton();
-  }
-
-  private async pasteInto(id: string): Promise<void> {
-    const input = this.el<HTMLInputElement>(id);
-    input.focus();
-    try {
-      this.paste(input, await navigator.clipboard.readText());
-    } catch {
-      this.deps.say('Press Ctrl+V to paste');
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const found = field === 'org' && nameKey(this.draft.org) ? this.rows()[this.marked] : undefined;
+      if (found) this.pick(found);
+      else this.enter(field, input);
     }
   }
 
-  private paste(input: HTMLInputElement, raw: string): void {
-    const text = raw.trim().replace(/\s+/g, ' ');
-    if (!text) return this.deps.say('Nothing to paste');
-    if (input === this.code) {
-      if (!this.takeCode(text)) return;
-    } else {
-      if (input === this.phone && !contactPhone(text)) return this.deps.say('Not a phone number');
-      if (input === this.name && !nameKey(text)) return this.deps.say('Not a name');
-      input.value = input === this.phone ? contactPhone(text) : text.slice(0, 60);
-      this.onInput();
+  private enter(field: Field, input: HTMLInputElement): void {
+    const hadText = field !== 'org' && field !== 'paybill' && input.value.trim() !== '';
+    this.finish(field);
+    // Stays for one more value, or to correct this one.
+    if (hadText) return;
+    const next = FIELDS[FIELDS.indexOf(field) + 1];
+    if (next) this.input(next).focus();
+    else this.deps.focusCopy();
+  }
+
+  private setHtml(el: Element | null, html: string): void {
+    // A click on something that is drawn again between press and release would be lost.
+    if (el && this.drawn.get(el) !== html) {
+      el.innerHTML = html;
+      this.drawn.set(el, html);
     }
-    const empty = [this.name, this.phone, this.code].find(x => !x.closest('[hidden]') && !x.value);
-    (empty ?? input).focus();
+  }
+  private readonly drawn = new WeakMap<Element, string>();
+
+  private draw(): void {
+    const { draft, book } = this;
+    for (const list of LISTS) this.drawChips(list.field, draft[list.field], draft[list.text], list.hint, list.wrong);
+    for (const field of ['org', 'paybill'] as const) {
+      const input = this.input(field);
+      if (input.value !== draft[field]) input.value = draft[field];
+      input.closest('.material-field')?.classList.toggle('status-passed', draft[field].trim() !== '');
+    }
+    this.setHtml(this.root.querySelector('[data-field="org"] .ct-meta'), this.saveHtml());
+    this.drawList(book);
+    this.drawSms();
+  }
+
+  private drawChips(field: 'codes' | 'phones', values: string[], text: string, hint: string, wrong: string): void {
+    const input = this.input(field);
+    const box = input.parentElement;
+    const shown = [...(box?.querySelectorAll<HTMLElement>('.ct-chip') ?? [])];
+    if (shown.map(c => c.dataset.value).join() !== values.join()) {
+      for (const chip of shown) chip.remove();
+      input.insertAdjacentHTML('beforebegin', values.map(v => `<span class="ct-chip${this.shownChips.has(v) ? '' : ' fresh'}" data-value="${escapeHtml(v)}">${escapeHtml(v)}<button type="button" tabindex="-1" data-chip="${escapeHtml(v)}" aria-label="Remove ${escapeHtml(v)}">${renderIcon('X', { size: 11, strokeWidth: 2.4 })}</button></span>`).join(''));
+      for (const chip of shown) if (chip.dataset.value) this.shownChips.delete(chip.dataset.value);
+      for (const v of values) this.shownChips.add(v);
+    }
+    if (input.value !== text) input.value = text;
+    input.placeholder = values.length ? 'Add another' : hint;
+    const isWrong = text.trim() !== '' && document.activeElement !== input;
+    const frame = input.closest('.material-field');
+    frame?.classList.toggle('status-passed', values.length > 0 && !isWrong);
+    frame?.classList.toggle('status-failed', isWrong);
+    this.setHtml(this.root.querySelector(`[data-field="${field}"] .ct-meta`), isWrong ? `<span class="wrong">${wrong}</span>` : values.length > 1 ? String(values.length) : '');
+  }
+
+  private saveHtml(): string {
+    const state = saveState(this.draft, this.book);
+    if (state === 'none') return '';
+    if (state === 'saved') return `<span class="ok">${renderIcon('Check', { size: 11, strokeWidth: 2.6 })}Saved</span>`;
+    const button = (act: string, text: string) => `<button type="button" data-save="${act}">${text}</button>`;
+    return state === 'rename' ? button('old', 'Rename') + button('new', 'Save new') : button('old', state === 'update' ? 'Update' : 'Save');
+  }
+
+  private drawList(book: ContactBook): void {
+    const { list, isGuess } = choices(this.draft, book, [...topContacts(book), ...otherContacts(book)]);
+    const isSearch = nameKey(this.draft.org) !== '';
+    const item = (c: Contact, i: number) => {
+      const text = initials(c.name), id = escapeHtml(c.id);
+      return `<div${isSearch && i === this.marked ? ' class="cur"' : ''}><button type="button" class="ct-go" data-contact="${id}"><span class="ct-av${text.length > 3 ? ' long' : ''}" style="--h:${c.hue}" aria-hidden="true">${escapeHtml(text)}</span><span class="ct-text"><b>${escapeHtml(c.name)}</b><small>${escapeHtml([c.paybill, ...c.phones].filter(Boolean).join(' · '))}</small></span></button><button type="button" class="ct-remove" data-remove="${id}" data-tip="Remove" aria-label="Remove ${escapeHtml(c.name)}">${renderIcon('X', { size: 13, strokeWidth: 2.2 })}</button></div>`;
+    };
+    const empty = book.contacts.length === 0 && isBlank(this.draft) ? `<p class="ct-empty">${escapeHtml(this.deps.about())}</p>` : '';
+    this.setHtml(this.el('ctList'), list.length ? `<h3>${isGuess ? 'Did you mean' : 'Saved'}</h3><div class="ct-rows">${list.map(item).join('')}</div>` : empty);
+  }
+
+  private drawSms(): void {
+    const { codes, phones, codeText, phoneText } = this.draft;
+    const org = this.draft.org.replace(/\s+/g, ' ').trim();
+    const hasOrg = nameKey(org) !== '';
+    const box = this.el('ctSms');
+    box.hidden = !hasOrg && !phones.length && !codes.length && !codeText.trim();
+    // A half-typed code is still a code, so the SMS is about a reversal already.
+    const shownCodes = codeText.trim() ? [...codes, '\u0003'] : codes;
+    const text = this.deps.smsText(hasOrg ? org : '\u0001', listed(phones, 'or') || '\u0002', listed(shownCodes, 'and'), shownCodes.length > 1);
+    const isReady = hasOrg && phones.length > 0 && !codeText.trim() && !phoneText.trim();
+    this.sms = isReady ? text : '';
+    const parts = smsCount(text);
+    const about = `${codes.length ? '' : 'No M-PESA code · '}${text.length} characters · ${parts} SMS`;
+    const gaps = Object.entries(GAPS).reduce((html, [mark, name]) => html.replaceAll(mark, `<i>${name}</i>`), escapeHtml(text));
+    this.setHtml(box, box.hidden ? '' : `${gaps}${isReady ? `<small${parts > 1 ? ' class="many"' : ''}>${about}</small>` : ''}`);
+    this.deps.setReady(isReady);
   }
 
   /** Changes the newest saved list, so that a second notepad window never undoes what was added here. */
-  private async change(edit: (book: ContactBook) => void): Promise<void> {
+  private async edit(change: (book: ContactBook) => void): Promise<void> {
     this.book = await this.deps.load();
-    edit(this.book);
+    change(this.book);
     await this.deps.save(this.book);
+    this.draw();
   }
 
-  private async finish(replace = false): Promise<void> {
-    const name = this.name.value.trim(), phone = contactPhone(this.phone.value);
-    const code = this.code.value.trim().toUpperCase();
-    if (this.mode === 'edit') {
-      if (sameName(this.book, name, this.currentId)) return this.deps.say(`${name} is already saved`);
-      await this.change(book => Object.assign(book.contacts.find(c => c.id === this.currentId) ?? {}, { name, phone }));
-      this.mode = 'pick';
-      this.showDock();
-      this.showList();
-      this.code.focus();
-      return this.deps.say('Saved');
-    }
-    const known = this.mode === 'new' ? sameName(this.book, name) : this.current;
-    // Never swap a saved number without the agent knowing.
-    if (known && !samePhone(known.phone, phone) && !replace) {
-      return this.deps.say(`Saved with ${known.phone}`, { label: 'Replace', run: () => {
-        // Only while this same contact is still being added.
-        if (this.mode === 'new' && this.name.value.trim() === name) void this.finish(true);
-      } });
-    }
-    const contact = { ...(known ?? { id: '', hue: 0, uses: 0 }), name: known?.name ?? name, phone: replace || !known ? phone : known.phone };
-    const copied = await this.deps.copy(contact, code);
-    await this.change(book => {
-      const saved = sameName(book, contact.name) ?? addContact(book, contact.name, contact.phone);
-      if (replace) saved.phone = phone;
-      if (copied) saved.uses++;
-      this.currentId = saved.id;
-    });
-    const isNew = this.mode === 'new';
-    this.mode = 'pick';
-    if (copied) this.sent = code;
-    this.name.value = this.current?.name ?? '';
-    this.phone.value = this.current?.phone ?? '';
-    this.showDock();
-    this.showList();
-    if (copied) this.showButton(true);
-    else this.deps.say(isNew ? 'Saved, but could not copy. Press Copy Text.' : 'Could not copy. Try again.');
+  private async copy(): Promise<void> {
+    this.draw();
+    const { sms, draft } = this;
+    if (!sms) return;
+    if (!await this.deps.copy(sms, draft)) return this.deps.say('Could not copy. Try again.');
+    if (sameName(this.book, draft.org)) await this.edit(book => { const saved = sameName(book, draft.org); if (saved) saved.uses++; });
   }
 
-  private async remove(): Promise<void> {
-    const { current } = this;
-    if (!current) return;
-    const at = this.book.contacts.indexOf(current), top = [...this.book.top];
-    await this.change(book => removeContact(book, current.id));
-    this.close();
-    this.deps.say(`${current.name} removed`, {
-      label: 'Undo',
-      run: () => {
-        void this.change(book => {
-          if (sameName(book, current.name)) return;
-          book.contacts.splice(at, 0, current);
-          book.top = top.filter(id => book.contacts.some(c => c.id === id));
-        }).then(() => this.showList());
-      }
+  private async save(isNew: boolean): Promise<void> {
+    const { draft } = this;
+    const name = draft.org.replace(/\s+/g, ' ').trim();
+    let id = '', before: Contact | undefined;
+    await this.edit(book => {
+      const saved = sameName(book, name) ?? (isNew ? undefined : book.contacts.find(c => c.id === draft.from));
+      before = saved && structuredClone(saved);
+      if (saved) Object.assign(saved, { name, phones: [...draft.phones], paybill: draft.paybill });
+      id = (saved ?? addContact(book, name, draft.phones, draft.paybill)).id;
     });
+    // Its name is a saved one now, so nothing is being renamed any more.
+    if (sameDraft(draft, this.draft)) this.put({ ...draft, org: name, from: '' });
+    const old = before;
+    this.deps.say(!old ? 'Saved' : old.name === name ? 'Updated' : 'Renamed', { label: 'Undo', run: () => {
+      void this.edit(book => {
+        const saved = book.contacts.find(c => c.id === id);
+        if (old && saved) Object.assign(saved, { name: old.name, phones: old.phones, paybill: old.paybill });
+        else if (!old) removeContact(book, id);
+      });
+    } });
+  }
+
+  private async remove(id: string): Promise<void> {
+    const contact = this.book.contacts.find(c => c.id === id);
+    if (!contact) return;
+    const at = this.book.contacts.indexOf(contact), top = [...this.book.top];
+    await this.edit(book => removeContact(book, id));
+    this.deps.say(`${contact.name} removed`, { label: 'Undo', run: () => {
+      void this.edit(book => {
+        if (sameName(book, contact.name)) return;
+        book.contacts.splice(at, 0, contact);
+        book.top = top.filter(x => book.contacts.some(c => c.id === x));
+      });
+    } });
   }
 }

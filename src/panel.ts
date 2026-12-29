@@ -12,16 +12,20 @@ import { VetTrace, type How } from './lib/vet-trace.js';
 import { StatsView } from './lib/stats-view.js';
 import { tileSpans } from './lib/decline-rows.js';
 import { QuickButton, readPlace } from './lib/quick-button.js';
-import { QuickNotes } from './lib/quick-notes.js';
+import { QuickNotes, noteId } from './lib/quick-notes.js';
 import { freshTemplate, updateTemplates } from './lib/sms-upgrade.js';
 import { MessageLine, copiedMessage } from './lib/message-line.js';
 import { pasteProblem } from './lib/paste-check.js';
+import { fillFromMpesa } from './lib/mpesa-fill.js';
+import { attachFieldUndo } from './lib/field-undo.js';
+import { AND, codesIn, partsOf, phonesIn } from './lib/pick.js';
 import { attachAutoExpand } from './lib/multiline.js';
-import { escapeHtml, escapeRegExp, uid, getAppVersion, getBuildName } from './lib/utils.js';
+import { escapeHtml, escapeRegExp, smsCount, uid, getAppVersion, getBuildName } from './lib/utils.js';
 import { SmartCallPad, migrateCallpadStorage, readPads } from './lib/callpad.js';
 import { DEFAULT_MAX_SECONDARY, groupStatus, tallySecondary } from './lib/tally.js';
 import { ContactsView } from './lib/contacts-view.js';
-import { mergeBook, readBook } from './lib/contacts.js';
+import { emptyDraft, type Draft } from './lib/contact-draft.js';
+import { mergeBook, readBook, savedBook } from './lib/contacts.js';
 import { buildNote, declinedBy, labelMain, noteResult, type NoteInput } from './lib/note.js';
 import { V360_LINK, V360_UNDO, V360_UNDO_OVER, isMessageOf, isV360Message, hintText, saidText, isView360Url, resolveRef, sameNumber, unavailableReason, unsureText, verdict, type V360Snapshot } from './lib/view360.js';
 import { cleanPhone, expectedLength, isFullLength, lengthState } from './lib/field-length.js';
@@ -29,7 +33,7 @@ import { sortTypes, upgradeTypes } from './lib/config-upgrade.js';
 import { parseVettingText, isVettingClipboardText, parseMpesaTxnText, resolveMpesaPastedFieldValue } from './lib/parser.js';
 import { initShortcuts } from './lib/shortcuts.js';
 import { SwapRun, type Say, type SwapView } from './lib/swap-run.js';
-import { isSwapPage, nine } from './lib/swap-page.js';
+import { V360_SWAP_HOME, commentWords, isSameComment, isSwapPage, nine } from './lib/swap-page.js';
 import { RichNotepad, htmlForCopy, writeDualClipboard } from './lib/notepad.js';
 import { NotesBox } from './lib/notes-box.js';
 import { editedLong, isEmptyNote, noteName, readNotes } from './lib/notes.js';
@@ -42,7 +46,7 @@ import {
 } from './lib/exporter.js';
 import 'quill/dist/quill.snow.css';
 import './panel.css';
-import type { NoteItem, VettingField, VettingType } from './types/index.js';
+import type { LineOffer, NoteItem, VettingField, VettingType } from './types/index.js';
 import { logger } from './lib/logger.js';
 import { renderIcon, initIcons } from './lib/icons.js';
 import { answerKey, carryOver, type FormAnswers } from './lib/carry.js';
@@ -732,7 +736,7 @@ function rememberCall(): () => void {
   const old = {
     values: structuredClone(formValues), status: structuredClone(itemStatus), diy: structuredClone(activeDiyState),
     outcome: structuredClone(activeOutcomeState), attempt: callAttempt, view360, filledTypes, manualStatus: structuredClone(manualStatus),
-    orders: structuredClone(fillingOrders), copiedForms, carried: structuredClone(carried), countedVets, countedSms, callingNumber, autoNumber, formCall, typedIds, typedWhileShown, oldForms: new Map(oldForms)
+    orders: structuredClone(fillingOrders), copiedForms, carried: structuredClone(carried), countedVets, countedSms, lastDid, callingNumber, autoNumber, formCall, typedIds, typedWhileShown, oldForms: new Map(oldForms)
   };
   return () => {
     restoreTrace();
@@ -749,6 +753,7 @@ function rememberCall(): () => void {
     carried = old.carried;
     countedVets = old.countedVets;
     countedSms = old.countedSms;
+    lastDid = old.lastDid;
     callingNumber = old.callingNumber;
     autoNumber = old.autoNumber;
     formCall = old.formCall;
@@ -765,7 +770,6 @@ function rememberCall(): () => void {
 /** Empties every form, puts in the number of the caller on the line, and returns a function that puts everything back. */
 function resetCall(nextCustomer: V360Snapshot | null = null) {
   const restore = rememberCall();
-  contactsView.nextCustomer();
   formValues = {};
   itemStatus = {};
   oldForms = new Map();
@@ -780,6 +784,7 @@ function resetCall(nextCustomer: V360Snapshot | null = null) {
   carried = {};
   countedVets = {};
   countedSms = new Set();
+  lastDid = {};
   vetTrace.reset();
   callingNumber = '';
   autoNumber = '';
@@ -797,6 +802,7 @@ function startNewCaller() {
     if (!hasWork(t)) {
       vetTrace.drop(t.id);
       delete carried[t.id];
+      delete lastDid[t.id];
       continue;
     }
     const it = callerField(t);
@@ -816,11 +822,11 @@ function clearOldForms(ids: string[]) {
   for (const id of ids) {
     oldForms.delete(id);
     vetTrace.drop(id);
+    lastDid = Object.fromEntries(Object.entries(lastDid).filter(([typeId]) => typeId !== id));
     for (const part of [formValues, itemStatus, manualStatus, activeDiyState, activeOutcomeState, fillingOrders, copiedForms, carried]) delete part[id];
     filledTypes.delete(id);
   }
   countedVets = Object.fromEntries(Object.entries(countedVets).filter(([, v]) => !ids.includes(v.typeId)));
-  if (types.some(t => t.contacts && ids.includes(t.id))) contactsView.nextCustomer();
   renderForm();
   syncForm();
 }
@@ -836,6 +842,22 @@ function clearEarlierCaller() {
   messages.show({
     key: 'cleared', text: 'Cleared the earlier caller', ms: 6000,
     actions: [{ label: 'Undo', run: () => { countUndo('newCall'); uncount(); restore(); } }]
+  });
+}
+
+/** Clears the forms of the earlier caller by itself once none of them is left to copy. */
+function clearDoneForms() {
+  const ids = [...oldForms.keys()];
+  if (ids.length === 0 || types.some(t => ids.includes(t.id) && needsCopy(t))) return;
+  const restore = rememberCall();
+  clearOldForms(ids);
+  sayCleared(restore);
+}
+
+function sayCleared(restore: () => void) {
+  messages.show({
+    key: 'cleared', text: 'Cleared for the new caller', ms: 10000,
+    actions: [{ label: 'Undo', run: () => { countUndo('newCall'); restore(); } }]
   });
 }
 
@@ -1084,6 +1106,9 @@ function hideTip() {
   closeInfoPopover();
 }
 
+const commentCard = document.getElementById('commentCard');
+const commentQuiet = document.querySelector<HTMLInputElement>('#commentQuiet');
+
 /** 'ticking' shows the picked tile for a moment, then the panel shrinks into the button. Both take no more picks. */
 let declineState: 'closed' | 'open' | 'ticking' | 'shrinking' = 'closed';
 let declineTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1098,7 +1123,7 @@ function removeDecline() {
   declineScrim.hidden = true;
   declineScrim.classList.remove('closing');
   document.body.classList.remove('declining');
-  messages.hold(false);
+  messages.hold(!commentCard.hidden);
   btnDecline.setAttribute('aria-expanded', 'false');
 }
 
@@ -1116,8 +1141,13 @@ function closeDecline(refocus = false) {
   declineTimer = setTimeout(removeDecline, DECLINE_STEP_MS);
 }
 
-function openDecline() {
+/** Opened from a message, the reasons appear under the mouse. The second half of a double click must not pick one. */
+let declineReadyAt = 0;
+const DECLINE_GUARD_MS = 400;
+
+function openDecline(isUnderMouse = false) {
   removeDecline();
+  declineReadyAt = isUnderMouse ? performance.now() + DECLINE_GUARD_MS : 0;
   const t = curType();
   const all = [...t.required, ...t.optional];
   const groups = Map.groupBy(declineReasons(t), r => r.attachTo ?? '');
@@ -1128,6 +1158,7 @@ function openDecline() {
   }).join('');
   for (const tile of declinePanel.querySelectorAll('[data-reason]')) {
     tile.addEventListener('mouseenter', () => {
+      if (performance.now() < declineReadyAt) return;
       const reason = all.find(x => x.id === tile.dataset.reason);
       showTip(tile, reason?.tip ?? reason?.info);
     });
@@ -1180,6 +1211,7 @@ function dismissDecline(refocus = false) {
 }
 btnDecline.onclick = () => (declineState === 'open' ? dismissDecline(true) : openDecline());
 declineScrim.onclick = e => {
+  if (performance.now() < declineReadyAt) return;
   const tile = e.target.closest('[data-reason]');
   if (tile) pickDecline(tile.dataset.reason);
   else if (!declinePanel.contains(e.target)) dismissDecline(true);
@@ -1400,7 +1432,7 @@ const isOccupied = () => types.some(t => !oldForms.has(t.id) && hasWork(t)) || (
 const FEATURES = {
   paste: 'Paste buttons', copy: 'Copy note', quick: 'Quick notes', link: 'Send from 360', decline: 'Decline', diy: 'DIY buttons',
   callpad: 'Callpad', sms: 'SMS templates', book: 'Contacts', keys: 'Shortcuts', notepad: 'Notes', edit: 'Edit vetting items', interactions: 'Interactions',
-  clear: 'Clear'
+  clear: 'Clear', beside: 'One-click note'
 };
 /**
  * Versions of the screen, so that vets before and after a change can be compared. Add one, and never change an old one,
@@ -1408,7 +1440,8 @@ const FEATURES = {
  */
 const UI_CHANGES = {
   1: 'Counting by type starts. Copy is the widest button',
-  2: 'Main types and More in one bar, the name as a title, and answers that come along to another type'
+  2: 'Main types and More in one bar, the name as a title, and answers that come along to another type',
+  3: 'The line is offered from View 360, PIN Reset comes first, and Quick notes are closer to their button'
 };
 const UI_VERSION = String(Math.max(...Object.keys(UI_CHANGES).map(Number)));
 
@@ -1431,8 +1464,16 @@ function statNames(): StatNames {
   return {
     vet, field,
     ui: names(Object.keys(UI_CHANGES).map(n => [n, n])),
-    note: names(quickNotes.notes.map(n => [n.id, n.name])),
-    diy: { ...names(sms.filter(s => linked.has(s.id)).map(s => [s.id, base(s.title)])), ...names(guides.map(g => [g.sms, g.title])) },
+    // The plain ids are from before 2h and 72h were counted apart.
+    note: names(quickNotes.notes.flatMap(n => {
+      const id = noteId(quickNotes, n);
+      return id === n.id ? [[id, n.name]] : [[n.id, n.name], [id, `${n.name} ${n.sla}`]];
+    })),
+    diy: {
+      // SMS that are gone keep a name for the days they were counted on.
+      ...names(sms.flatMap(s => (s.replaces ? [[s.replaces.id, `${base(s.title)} (earlier SMS)`]] : []))),
+      ...names(sms.filter(s => linked.has(s.id)).map(s => [s.id, base(s.title)])), ...names(guides.map(g => [g.sms, g.title]))
+    },
     result: { all: 'All vets' },
     decline: names(all.flatMap(t => declineReasons(t).map(r => [r.id, labelMain(r.label)]))),
     feature: FEATURES
@@ -1458,9 +1499,10 @@ function count(counts: Count[], request = false): string {
 const countUse = (id: keyof typeof FEATURES) => {
   // A copy is what comes before, and a shortcut key is counted before what it does.
   if (id !== 'copy' && id !== 'keys') noteNext(NEXT_BY_USE[id] ?? 'other');
+  if (id === 'decline') noteLast('decline');
   count([{ group: 'feature', id, action: 'used' }]);
 };
-const countEvent = (id: 'autoClear' | 'declineCancel') => { count([{ group: 'event', id, action: 'happened' }]); };
+const countEvent = (id: 'autoClear' | 'declineCancel' | 'lineReminder' | 'lineAdded' | 'toUpgrade') => { count([{ group: 'event', id, action: 'happened' }]); };
 const countUndo = (id: 'clear' | 'newCall' | 'send' | 'paste') => { count([{ group: 'undo', id, action: 'used' }]); };
 
 /** The fields that are counted. The reasons in Decline are counted by themselves. */
@@ -1475,6 +1517,11 @@ function trace(what: () => void) {
     logger.captureError('stats', err, { action: 'trace' });
   }
 }
+/** Clicks on the form and its buttons, up to the first copy. The ones the notepad makes itself are not trusted, and keys have no detail. */
+document.addEventListener('click', e => {
+  if (!e.isTrusted || !e.detail || !(e.target instanceof Element) || !e.target.closest('#mainForm, #typeBar, #btnSwap, .footer-bar, #msgLine, #commentCard')) return;
+  trace(() => vetTrace.click(activeTypeId));
+}, true);
 /** The agent gave an answer in the open form. */
 function traceAnswer(id: string, how: How) {
   trace(() => {
@@ -1484,7 +1531,7 @@ function traceAnswer(id: string, how: How) {
 }
 
 const NEXT_MS = 60_000;
-const NEXT_BY_USE: Partial<Record<keyof typeof FEATURES, string>> = { diy: 'sms', sms: 'sms', quick: 'note', clear: 'clear' };
+const NEXT_BY_USE: Partial<Record<keyof typeof FEATURES, string>> = { diy: 'sms', sms: 'sms', quick: 'note', beside: 'note', clear: 'clear' };
 /** The vet that was copied last, until the first thing the agent does after it. */
 let lastCopied: { typeId: string; at: number } | null = null;
 function noteNext(action: string) {
@@ -1494,15 +1541,19 @@ function noteNext(action: string) {
   count([{ group: 'next', id: typeId, action: Date.now() - at > NEXT_MS ? 'none' : action }]);
 }
 
+/** What the agent did last in a type besides answering, by type. It says why a form was cleared without copying. */
+let lastDid: Record<string, string> = {};
+function noteLast(what: 'sms' | 'note' | 'swapRun' | 'decline') { lastDid = { ...lastDid, [activeTypeId]: what }; }
+
 /** Counts forms with the agent's work that are cleared and were never copied. Returns a function that takes it back, for Undo. */
 function countCleared(typeIds: string[], action: 'cleared' | 'clearedNewCall'): () => void {
   const lost = types.filter(t => typeIds.includes(t.id) && !t.contacts && copiedForms[t.id] === undefined && hasWork(t, true));
-  const counts: Count[] = lost.map(t => ({ group: 'trace', id: t.id, action }));
+  const counts: Count[] = lost.flatMap(t => [{ group: 'trace', id: t.id, action }, { group: 'before', id: t.id, action: lastDid[t.id] ?? 'other' }]);
   if (counts.length === 0) return () => {};
   const date = count(counts);
   return () => trace(() => statsBook?.replace(date, counts, []));
 }
-const countDiy = (id: string) => { count([{ group: 'diy', id, action: 'sent' }], true); };
+const countDiy = (id: string) => { noteLast('sms'); count([{ group: 'diy', id, action: 'sent' }], true); };
 
 /** Vets that were counted since Clear, with how they ended. In memory only. */
 let countedVets: Record<string, { typeId: string; date: string; end: Count[]; effort: string; isRecopied: boolean }> = {};
@@ -1532,7 +1583,7 @@ function countVet(t: VettingType, code: string, isChanged: boolean) {
       }
     } else {
       const { counts, effort } = t.contacts ? { counts: [], effort: '' } : vetTrace.finish(t.id, copiedFields(t));
-      if (!t.contacts) counts.push({ group: 'ui', id: UI_VERSION, action: 'vets' });
+      if (!t.contacts) counts.push({ group: 'ui', id: UI_VERSION, action: 'vets' }, ...lineCounts(t));
       const date = count([{ group: 'vet', id: t.id, action: 'copied' }, ...end, ...counts], true);
       countedVets[key] = { typeId: t.id, date, end, effort, isRecopied: false };
       if (!t.contacts) {
@@ -1545,6 +1596,16 @@ function countVet(t: VettingType, code: string, isChanged: boolean) {
   }
 }
 
+/** Whether the line was left out, and whether it is the one that is open in View 360. */
+function lineCounts(t: VettingType): Count[] {
+  const line = lineField(t);
+  if (!line) return [];
+  const value = String(formValues[t.id]?.[line.id] ?? '').trim();
+  const shown = view360 && !oldForms.has(t.id) ? view360.msisdn : '';
+  const action = value ? (shown ? (sameNumber(value, shown) ? 'same360' : 'other360') : '') : shown ? 'blank360' : 'blank';
+  return action ? [{ group: 'field', id: `${t.id}.${line.id}`, action }] : [];
+}
+
 /** Which fields have an answer, and which failed. */
 function copiedFields(t: VettingType) {
   const values = formValues[t.id] ?? {};
@@ -1555,10 +1616,12 @@ function copiedFields(t: VettingType) {
   };
   const caller = callerField(t);
   if (caller && !oldForms.has(t.id) && isFilled(caller) && callingNumber === autoNumber) vetTrace.fill(t.id, caller.id, 'from360');
+  const failed = items.filter(it => itemStatus[t.id]?.[it.id] === 'failed').map(it => it.id);
   return {
     shown: items.map(it => it.id),
     filled: new Set(items.filter(isFilled).map(it => it.id)),
-    failed: new Set(items.filter(it => itemStatus[t.id]?.[it.id] === 'failed').map(it => it.id))
+    failed: new Set(failed),
+    failedBy360: new Set(failed.filter(id => !manualStatus[t.id]?.[id]))
   };
 }
 
@@ -1698,11 +1761,7 @@ function onCaller(tab: number, number: string, call: string) {
       stopAutoClear();
       disarmPaste();
       noteNext('none');
-      const restore = resetCall();
-      messages.show({
-        key: 'cleared', text: 'Cleared for the new caller', ms: 10000,
-        actions: [{ label: 'Undo', run: () => { countUndo('newCall'); restore(); } }]
-      });
+      sayCleared(resetCall());
     } else {
       disarmPaste();
       noteNext('none');
@@ -1788,8 +1847,99 @@ function applyAutoStatus(id, final, changed) {
   syncForm();
 }
 
+/** The line a vetting is about, offered from View 360 while it is empty. Kept in the config, and always the current one. */
+const LINE_OFFERS: Partial<Record<string, LineOffer>> = defaultConfig.lineOffers;
+const lineField = (t: VettingType | undefined): VettingField | undefined => t?.required.find(it => LINE_OFFERS[it.id]);
+/** The number that is open in View 360, or '' when it cannot be the line. It is only ever put in by the agent. */
+function lineToOffer(it: VettingField): string {
+  if (!view360?.msisdn || oldForms.has(activeTypeId) || isOwnLine(it)) return '';
+  return `0${view360.msisdn}`;
+}
+/** The line in the form, or else the one that is open in View 360, is the number the customer is calling from. This vetting is never about that. */
+function isOwnLine(it: VettingField): boolean {
+  if (!LINE_OFFERS[it.id]?.notCaller || oldForms.has(activeTypeId)) return false;
+  const line = String(curValues()[it.id] ?? '').trim() || view360?.msisdn;
+  return !!line && !!callingNumber && sameNumber(line, callingNumber);
+}
+/** The type to go to instead, if there still is one. */
+function ownLineType(it: VettingField): LineOffer['ownLine'] {
+  const own = LINE_OFFERS[it.id]?.ownLine;
+  return own && isOwnLine(it) && types.some(t => t.id === own.type) ? own : undefined;
+}
+/** Use, or SIM Upgrade when it is the calling number. */
+function takeLineOffer(input) {
+  const own = ownLineType(findItem(input.dataset.id));
+  if (!own) return fillSaid(input);
+  countEvent('toUpgrade');
+  pickType(own.type);
+}
+
+/** The type whose passed note was copied without its line, and the number its reminder offers. */
+let blankLineIn = '';
+let blankLineOffer = '';
+/** Which copy it is about, so that a reminder that was closed stays closed until the next one. */
+let blankLineCopy = 0;
+/** Asks for the line after such a copy, with the one in View 360 one click away. */
+function remindOfLine(t: VettingType): boolean {
+  const line = lineField(t);
+  const isBlank = !!line && !String(curValues()[line.id] ?? '').trim() && noteResult(t, noteInput(t)).kind === 'passed';
+  if (!isBlank) {
+    blankLineIn = '';
+    messages.clear('blankLine');
+    paintLine();
+    return false;
+  }
+  blankLineIn = t.id;
+  blankLineCopy++;
+  countEvent('lineReminder');
+  showLineReminder(line);
+  paintLine();
+  return true;
+}
+
+/** Says how many required boxes are blank in a copied note. A note that ends the vetting early, or only gives advice, is meant to have some. */
+function remindOfBlanks(t: VettingType) {
+  const st = curStatus();
+  if (activeDiyState[t.id]?.length || declinedBy(t, st) || noteResult(t, noteInput(t)).kind === 'failed') return;
+  const blanks = t.required.filter(it => (it.itemType ?? 'input') === 'input' && !it.notRequired && !st[it.id] && !valueIn(it.id));
+  if (blanks.length === 0) return;
+  messages.show({
+    title: blanks.length === 1 ? `${labelMain(blanks[0].label)} is blank` : `${blanks.length} boxes are blank`, text: '',
+    look: 'you', tone: 'warn', ms: 6000, actions: [{ label: 'Go there', run: () => document.getElementById(`inp_${blanks[0].id}`)?.focus() }]
+  });
+}
+
+function showLineReminder(line: VettingField) {
+  const offer = blankLineOffer = answerHint(line);
+  if (messages.isShowing('blankLine')) messages.clear('blankLine');
+  messages.show({
+    key: 'blankLine', title: 'Line is blank', text: '', look: 'you', tone: 'warn', ms: 0, reason: String(blankLineCopy),
+    actions: offer ? [{ label: `Use ${offer}`, run: () => {
+      if (!fillSaid(document.getElementById(`inp_${line.id}`))) return;
+      countEvent('lineAdded');
+      void doCopy(false, true);
+    } }] : []
+  });
+}
+
+/** Follows the calling number and what was copied: what is offered, and whether the line is missing in a copied note. */
+function paintLine() {
+  const line = lineField(curType());
+  const row = line && mainForm.querySelector(`.item-row[data-id="${line.id}"]`);
+  if (blankLineIn && (blankLineIn !== activeTypeId || !row || row.querySelector('.mat-input').value.trim() !== '' || copiedForms[blankLineIn] === undefined)) {
+    blankLineIn = '';
+    messages.clear('blankLine');
+  }
+  if (!row) return;
+  updateRowGuide(line.id);
+  row.querySelector('.material-field').classList.toggle('is-missing', blankLineIn === activeTypeId);
+  // The button never says one number and puts in another.
+  if (blankLineIn && answerHint(line) !== blankLineOffer) showLineReminder(line);
+}
+
 /** The grey View 360 value of an empty secondary question. A tied pair never offers the same number twice. */
 function answerHint(it): string {
+  if (LINE_OFFERS[it.id]) return String(curValues()[it.id] ?? '').trim() ? '' : lineToOffer(it);
   const ref = isPrimaryItem(it) ? null : refFor(it);
   const answerOf = x => String(curValues()[x.id] ?? '').trim();
   if (ref?.available !== true || answerOf(it)) return '';
@@ -1812,7 +1962,7 @@ function fillSaid(input): boolean {
   if (!hint) return false;
   stopAutoClear();
   disarmPaste();
-  traceAnswer(it.id, 'said');
+  traceAnswer(it.id, LINE_OFFERS[it.id] ? 'used360' : 'said');
   setFieldValue(input, it.id, hint);
   glowFields([it.id]);
   return true;
@@ -1848,6 +1998,9 @@ function updateView360Mark(it, row) {
   if (blocked) {
     text = unavailableReason(it.v360, ref);
     title = 'View 360 shows this cannot be used for the customer. An answer here does not count.';
+  } else if (LINE_OFFERS[it.id]) {
+    hint = answerHint(it);
+    if (!typed && isOwnLine(it)) text = 'Caller’s line';
   } else if (!typed && ref?.available) {
     hint = answerHint(it);
     if (!hint) {
@@ -1869,7 +2022,11 @@ function updateView360Mark(it, row) {
   input.placeholder = hint || (typed ? '' : text);
   input.title = typed ? '' : title;
   const said = row.querySelector('.said-btn');
-  said.textContent = hint && curStatus()[it.id] !== 'failed' ? saidText(hint) : '';
+  const own = ownLineType(it);
+  said.textContent = own ? own.label : hint && curStatus()[it.id] !== 'failed' ? (LINE_OFFERS[it.id] ? 'Use' : saidText(hint)) : '';
+  if (own) said.dataset.tip = own.tip;
+  else delete said.dataset.tip;
+  box.classList.toggle('in-words', !!LINE_OFFERS[it.id] && !hint);
   box.classList.toggle('cannot-ask', blocked);
 }
 
@@ -1975,6 +2132,11 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
     }
     if (isSwapPage(message)) {
       if (sender.tab?.id !== undefined) swapRun.report(sender.tab.id, message.page);
+      sendResponse({ ok: true });
+      return;
+    }
+    if (isMessageOf(message, V360_SWAP_HOME)) {
+      count([{ group: 'swapRun', id: 'home360', action: 'result' }]);
       sendResponse({ ok: true });
       return;
     }
@@ -2159,20 +2321,25 @@ async function initQuickNotes() {
     },
     copy: writeToClipboard,
     shrinkTo: () => main.getBoundingClientRect(),
-    count: (group, id, action) => { count([{ group, id, action }], true); },
+    count: (group, id, action) => {
+      noteLast(group === 'diy' && action === 'sent' ? 'sms' : 'note');
+      count([{ group, id, action }], true);
+    },
+    onBeside: () => countUse('beside'),
     saveChoices: choices => Storage.set('vpad.quick_notes', choices),
     onNoteCopied: note => messages.show(copiedMessage(note)),
-    onOpen: isOpen => messages.hold(isOpen),
+    onOpen: isOpen => messages.hold(isOpen || !commentCard.hidden),
     onCopyFailed: () => showBanner('Could not copy. Try again', null, null, 3000, 'error')
   });
   quickNotes.setChoices(await Storage.get('vpad.quick_notes', null));
+  quickNotes.showBeside(document.getElementById('quickNow'));
 
   const button = new QuickButton({
     dock: document.getElementById('quickDock'),
     main,
     area: document.getElementById('app'),
     topBar: document.querySelector('.top-nav'),
-    bottomBars: [document.querySelector('.footer-bar'), document.getElementById('noteBar')],
+    bottomBars: [document.querySelector('.footer-bar'), document.getElementById('noteBar'), document.getElementById('ctSms')],
     onMoved: place => {
       void Storage.set('vpad.quick_button', place);
       setTimeout(() => messages.fit(), 200);
@@ -2180,6 +2347,8 @@ async function initQuickNotes() {
   });
   button.setPlace(readPlace(await Storage.get('vpad.quick_button', null)));
   messages.fit();
+  // The button moves up with the Paybill SMS, and the message makes room for it once it is there.
+  new ResizeObserver(() => setTimeout(() => messages.fit(), 200)).observe(document.getElementById('ctSms'));
   main.onclick = () => {
     countUse('quick');
     quickNotes.open();
@@ -2205,6 +2374,10 @@ function carryAnswers(toId: string): string[] {
   if (left && [...about, ...answers].some(list => list.some(id => idsOf(left).has(id)))) carryFrom = left.id;
   const from = types.find(t => t.id === carryFrom);
   const to = types.find(t => t.id === toId);
+  if (left && to?.contacts && left !== to) {
+    carryCodes(left, to);
+    return [];
+  }
   // A copied note is finished, and an earlier caller's form is about someone else.
   if (!from || !to || from === to || oldForms.has(from.id) || oldForms.has(to.id) || copiedForms[to.id] !== undefined) return [];
   const answersOf = (t: VettingType): FormAnswers => ({ ids: idsOf(t), values: formValues[t.id] ?? {}, status: itemStatus[t.id] ?? {} });
@@ -2248,52 +2421,89 @@ function pickType(id: string) {
    Saved Contacts (types that only send an SMS)
    ========================================================================== */
 const CONTACTS_KEY = 'vpad.contacts';
-/** Where the transaction code sits among the customer's details, so that Clear and Undo cover it. */
-const CODE_ID = '_code';
+/** Where the boxes sit among the customer's details, so that Clear, Undo and the next caller cover them. */
+const DRAFT_IDS = { codes: '_code', org: '_org', phones: '_phones', paybill: '_paybill', codeText: '_codeText', phoneText: '_phoneText', from: '_from' };
 const contactsRoot = document.getElementById('contactsView');
+const btnContactPaste = document.getElementById('btnContactPaste');
 let shownContactsType = '';
 /** The type whose contacts are in the view. Kept when another type is opened, because a save may still be running. */
 let contactsOwner = '';
+const partsIn = (typeId: string, id: string): string[] => String(formValues[typeId]?.[id] ?? '').split(' ').filter(Boolean);
+
+function contactDraft(): Draft {
+  const text = (id: string) => String(formValues[contactsOwner]?.[id] ?? '');
+  return {
+    ...emptyDraft(), codes: partsIn(contactsOwner, DRAFT_IDS.codes), phones: partsIn(contactsOwner, DRAFT_IDS.phones), org: text(DRAFT_IDS.org),
+    paybill: text(DRAFT_IDS.paybill), codeText: text(DRAFT_IDS.codeText), phoneText: text(DRAFT_IDS.phoneText), from: text(DRAFT_IDS.from)
+  };
+}
+
+/** Brings the codes of a reversal along, once for each customer. */
+function carryCodes(from: VettingType, to: VettingType) {
+  if (oldForms.has(from.id) || oldForms.has(to.id) || copiedForms[to.id] !== undefined || carried[to.id]?.[DRAFT_IDS.codes]) return;
+  const codes = [...from.required, ...(from.optional || [])].filter(it => it.kind === 'txn').flatMap(it => codesIn(String(formValues[from.id]?.[it.id] ?? '')));
+  if (codes.length === 0 || partsIn(to.id, DRAFT_IDS.codes).length > 0) return;
+  const value = [...new Set(codes)].join(' ');
+  (formValues[to.id] ??= {})[DRAFT_IDS.codes] = value;
+  (carried[to.id] ??= {})[DRAFT_IDS.codes] = answerKey(value, null);
+}
 
 const contactsView = new ContactsView(contactsRoot, {
   about: () => curType()?.contacts?.about ?? '',
   load: async () => readBook((await Storage.get(CONTACTS_KEY, {}))?.[contactsOwner]),
-  save: async book => Storage.set(CONTACTS_KEY, { ...await Storage.get(CONTACTS_KEY, {}), [contactsOwner]: book }),
-  getCode: () => String(curValues()[CODE_ID] ?? ''),
-  setCode: code => {
-    curValues()[CODE_ID] = code;
+  save: async book => Storage.set(CONTACTS_KEY, { ...await Storage.get(CONTACTS_KEY, {}), [contactsOwner]: savedBook(book) }),
+  getDraft: contactDraft,
+  setDraft: (draft, isPicked) => {
+    const values = (formValues[contactsOwner] ??= {});
+    const along = (carried[contactsOwner] ??= {});
+    for (const [part, id] of Object.entries(DRAFT_IDS)) {
+      const value = draft[part];
+      values[id] = Array.isArray(value) ? value.join(' ') : value;
+      if (id === DRAFT_IDS.codes) continue;
+      // A saved organization alone is no work that would be lost.
+      if (isPicked) along[id] = answerKey(values[id], null);
+      else delete along[id];
+    }
     stopAutoClear();
     syncForm();
   },
-  copy: async (contact, code) => {
-    const t = curType();
-    const { sms, name, phone, code: codeName } = t.contacts;
-    const template = quickSmsTemplates.find(s => s.id === sms) ?? DEFAULT_QUICK_SMS.find(s => s.id === sms);
-    const text = resolveTemplateText(template?.text, { [name]: contact.name, [phone]: contact.phone, [codeName]: code });
-    const ok = text !== '' && await writeToClipboard(text);
-    if (ok) {
-      markCopied(t, code);
-      countUse('book');
-    }
-    return ok;
+  smsText: (org, phones, codes, isMany) => {
+    const names = types.find(t => t.id === contactsOwner)?.contacts;
+    if (!names) return '';
+    const id = codes ? names.sms : names.smsNoCode ?? names.sms;
+    const text = (quickSmsTemplates.find(s => s.id === id) ?? DEFAULT_QUICK_SMS.find(s => s.id === id))?.text ?? '';
+    const isBeforeCode = new RegExp(`\\b(transaction|code)(?=:?\\s*\\{${escapeRegExp(names.code)}\\})`, 'gi');
+    return resolveTemplateText(isMany ? text.replace(isBeforeCode, '$1s') : text, { [names.name]: org, [names.phone]: phones, [names.code]: codes });
   },
+  copy: async (text, draft) => {
+    const t = types.find(x => x.id === contactsOwner);
+    const isCopied = !!t && await writeToClipboard(text);
+    showCopied(isCopied);
+    if (!isCopied) return false;
+    markCopied(t, draft.codes.join(' ') || draft.org);
+    countUse('book');
+    return true;
+  },
+  setReady: isReady => { document.body.classList.toggle('sms-ready', isReady); },
+  focusCopy: () => btnCopy.focus(),
+  countPaste: () => countUse('paste'),
   say: (text, action) => showBanner(text, action?.label, action?.run, action ? 8000 : 2500)
 });
 
-/** Swaps the questions and the footer for the contacts, or back. */
+btnContactPaste.onclick = () => { void contactsView.pasteFrom(); };
+
+/** Swaps the questions for the contacts, or back. */
 function renderContacts(t: VettingType | undefined): boolean {
   const on = !!t?.contacts;
   document.body.classList.toggle('contacts-mode', on);
   contactsRoot.hidden = !on;
+  btnContactPaste.hidden = !on;
   if (on) {
     contactsOwner = t.id;
     mainForm.innerHTML = '';
     const arrived = shownContactsType !== t.id;
-    if (arrived) contactsView.close();
     void contactsView.render(arrived);
     syncForm();
-  } else {
-    document.body.classList.remove('dock-open');
   }
   shownContactsType = on ? t.id : '';
   return on;
@@ -2385,6 +2595,14 @@ function renderOutcomeChips(t: VettingType | undefined) {
   });
 }
 
+/** On as many rows as they need, unless the form would then have to scroll. */
+function fitDiyChips() {
+  const row = document.getElementById('diyChipsRow');
+  row.classList.add('wraps');
+  if (mainForm.scrollHeight > mainForm.clientHeight + 1) row.classList.remove('wraps');
+}
+window.addEventListener('resize', fitDiyChips);
+
 function renderDiyChips(t) {
   const diyRow = document.getElementById('diyChipsRow');
   if (!diyRow) return;
@@ -2404,11 +2622,12 @@ function renderDiyChips(t) {
       <button type="button" class="diy-chip ${isActive ? 'active' : ''}" data-diy-id="${escapeHtml(diy.id)}" title="${escapeHtml(diy.adviceText || diy.label)}">
         <span class="diy-chip-icon">${isActive ? renderIcon('Check', { size: 10, strokeWidth: 2.5 }) : '+'}</span>
         <span class="diy-chip-text">${escapeHtml(diy.label)}</span>
-        ${linkedTpl ? `<span class="diy-sms-badge">${renderIcon('MessageSquare', { size: 8 })} SMS</span>` : ''}
+        ${linkedTpl ? `<span class="diy-sms-badge">${renderIcon('MessageSquare', { size: 11 })}</span>` : ''}
       </button>
     `;
   }).join('');
 
+  fitDiyChips();
   diyRow.querySelectorAll<HTMLElement>('.diy-chip').forEach(chipEl => {
     chipEl.onclick = async (e) => {
       e.stopPropagation();
@@ -2619,7 +2838,7 @@ function createRowHtml(it, kind, _idx) {
   }
 
   return `
-    <div class="item-row ${kind}" data-id="${it.id}">
+    <div class="item-row ${kind}${LINE_OFFERS[it.id] ? ' offers-line' : ''}" data-id="${it.id}">
       <div class="field-container">
         <div class="material-field ${isExpanded ? 'expanded' : ''} ${isFilled ? 'has-value' : ''} ${st ? 'status-' + st : ''}">
           <label class="mat-label" for="inp_${it.id}" title="${escapeHtml(lblTitle)}">
@@ -2628,7 +2847,7 @@ function createRowHtml(it, kind, _idx) {
           </label>
           <div class="field-top-meta">
             <span class="paste-ask"></span>
-            ${isVetted ? '<button type="button" class="said-btn" tabindex="-1"></button><span class="v360-mark"></span>' : it.caller ? '<span class="v360-mark"></span>' : ''}
+            ${isVetted || LINE_OFFERS[it.id] ? '<button type="button" class="said-btn" tabindex="-1"></button><span class="v360-mark"></span>' : it.caller ? '<span class="v360-mark"></span>' : ''}
             ${it.len > 0 ? `<span class="field-counter" id="cnt_${it.id}"></span>` : ''}
           </div>
           ${it.multiline
@@ -2672,7 +2891,12 @@ function updateRowGuide(itemId) {
   const counter = row.querySelector(`#cnt_${itemId}`);
 
   const val = input.value;
-  const n = val.length;
+  const codes = it.kind === 'txn' ? partsOf(val) : [];
+  const hasMany = codes.length > 1;
+  input.classList.toggle('many', hasMany);
+  if (input instanceof HTMLInputElement) fitText(input);
+  // Of several codes, the last one is the one being typed.
+  const n = hasMany ? codes.at(-1).length : val.length;
   const isFocused = document.activeElement === input;
   const hasStatus = !!curStatus()[itemId];
 
@@ -2702,7 +2926,7 @@ function updateRowGuide(itemId) {
         const failed = curStatus()[itemId] === 'failed';
         const icon = failed ? '' : state === 'ok' ? COUNT_OK_ICON
           : state === 'over' ? renderIcon('AlertTriangle', { size: 11, strokeWidth: 2.6 }) : '';
-        counter.innerHTML = `<span>${n}/${expectedLength(it, val)}</span>${icon}`;
+        counter.innerHTML = `<span>${hasMany && state === 'ok' ? `${codes.length} codes` : `${n}/${expectedLength(it, val)}`}</span>${icon}`;
         counter.classList.toggle('match', state === 'ok' && !failed);
         counter.classList.toggle('overflow', state === 'over' && !failed);
         counter.classList.toggle('failed', failed);
@@ -2777,28 +3001,74 @@ function armPaste(id: string, raw: string, reason: string) {
   messages.show({ key: 'paste', text: 'Not pasted. Click again to paste anyway', ms: PASTE_CONFIRM_MS });
 }
 
-/** What the clipboard would put in the field, with a reason when it does not look right for it. */
-function readForField(item, raw: string): { text: string; problem: string } {
+interface PasteRead {
+  /** The new text of the box, and of any other box the copied text also has an answer for. */
+  changes: Record<string, string>;
+  /** Why it does not look right for the box, or ''. */
+  problem: string;
+  /** Sorted out rather than put in as it was, so Ctrl+V does the same as the button. */
+  isSorted?: boolean;
+  /** How many copied transactions were left out. */
+  left?: number;
+}
+
+const valueIn = (id: string): string => String(curValues()[id] ?? '').trim();
+
+/** What the clipboard would put in the form when it is pasted in this field. */
+function readForField(item: VettingField | undefined, raw: string): PasteRead {
+  if (!item) return { changes: {}, problem: '' };
+  const { id } = item;
   const flat = raw.replace(/\s*[\r\n]+\s*/g, ' ').trim();
+  if (item.multiline && !item.v360 && !item.mpesaTxn) {
+    const lines = raw.split(/\r?\n/).map(line => line.trim()).filter(Boolean).join('\n');
+    return { changes: { [id]: [valueIn(id), lines].filter(Boolean).join('\n') }, problem: '' };
+  }
   const from360 = parseView360Text(raw);
   const fromMpesa = from360 ? null : parseMpesaTxnText(raw);
   let text = flat;
   if (from360) {
-    text = (item?.v360 && from360[item.v360]) || '';
-    if (!text) return { text: flat, problem: 'Copied 360 text' };
+    text = (item.v360 && from360[item.v360]) || '';
+    if (!text) return { changes: { [id]: flat }, problem: 'Copied 360 text' };
   } else if (fromMpesa) {
-    text = resolveMpesaPastedFieldValue(item, fromMpesa) ?? '';
-    if (!text) return { text: flat, problem: 'Copied M-PESA text' };
+    const t = curType();
+    const fields = [...(t?.required || []), ...(t?.optional || [])];
+    const { changes, left } = fillFromMpesa(fields, curValues(), item, fromMpesa);
+    for (const [other, value] of Object.entries(changes)) {
+      const field = findItem(other);
+      if (field?.phone) changes[other] = cleanPhone(value);
+      if (field?.phone && pasteProblem(field, value)) delete changes[other];
+    }
+    const isThere = Object.keys(changes).length === 0 && valueIn(id) !== '' && !!resolveMpesaPastedFieldValue(item, fromMpesa);
+    if (isThere || Object.keys(changes).length > 0) return { changes, problem: '', isSorted: true, left };
+    return { changes: { [id]: flat }, problem: 'Copied M-PESA text' };
+  }
+  if (item.kind === 'txn') {
+    const codes = codesIn(raw);
+    // Another code is one more transaction, not a correction.
+    if (codes.length) return { changes: { [id]: [...new Set([...codesIn(valueIn(id)), ...codes])].join(AND) }, problem: '', isSorted: true };
   }
   text = normalizePastedValue(item, text) ?? text;
   const problem = pasteProblem(item, text);
-  if (item?.phone && !problem) text = cleanPhone(text);
-  return { text, problem };
+  if (item.phone) {
+    if (!problem) return { changes: { [id]: cleanPhone(text) }, problem };
+    const phones = phonesIn(raw);
+    const pair = pairOf(item).filter(x => x.phone);
+    if (phones.length === 1) return { changes: { [id]: phones[0] }, problem: '', isSorted: true };
+    if (phones.length > 1 && phones.length === pair.length) {
+      return { changes: Object.fromEntries(pair.map((x, i) => [x.id, phones[i]])), problem: '', isSorted: true };
+    }
+    if (phones.length > 1) return { changes: { [id]: text }, problem: `Has ${phones.length} numbers` };
+  }
+  if (item.kind === 'money' && !problem) text = text.replace(/^(ksh|kes)[.\s]*/i, '').replace(/\s*(\/[=-]|ksh|kes)\.?$/i, '');
+  return { changes: { [id]: text }, problem };
 }
 
 function setFieldValue(input, id: string, value: string) {
+  noteForUndo(input);
   input.value = value;
+  noteForUndo(input);
   curValues()[id] = value;
+  autoExpanders.get(input)?.adjustHeight();
   if (value.trim()) recordFillingOrder(id);
   applyAutoStatus(id, true, true);
   paintStatus(id);
@@ -2807,6 +3077,60 @@ function setFieldValue(input, id: string, value: string) {
   updateSecondaryCounter();
   renderCallbackPanelOnly();
   syncForm();
+}
+
+/** Says what a paste did when that is more than filling the empty box. Then it can be undone. */
+function pasteSays(id: string, read: PasteRead, before: Record<string, string>): string {
+  const ids = Object.keys(read.changes);
+  const isAdded = (x: string) => before[x] !== '' && read.changes[x].startsWith(before[x]);
+  if (read.problem) return `Pasted anyway into ${parseLabel(findItem(id).label).main}`;
+  if (read.left) return `Took only the first of ${read.left + 1} transactions`;
+  if (ids.length > 1) return `${ids.some(isAdded) ? 'Added to' : 'Filled'} ${ids.length} boxes`;
+  const [only] = ids;
+  if (!only || before[only] === '') return '';
+  if (isAdded(only)) return `Added to ${parseLabel(findItem(only).label).main}`;
+  return `Replaced ${before[only].length > 24 ? `${before[only].slice(0, 23)}…` : before[only]}`;
+}
+
+function putPasted(id: string, read: PasteRead) {
+  countUse('paste');
+  disarmPaste();
+  stopAutoClear();
+  const typeId = activeTypeId;
+  const ids = Object.keys(read.changes).filter(x => read.changes[x] !== curValues()[x]);
+  if (ids.length === 0) {
+    if (read.isSorted) showBanner('Already there', null, null, 2000);
+    return;
+  }
+  const olds = ids.map(x => ({
+    id: x, value: String(curValues()[x] ?? ''), status: curStatus()[x] ?? null, manual: manualStatus[typeId]?.[x],
+    restoreTrace: vetTrace.rememberField(typeId, x)
+  }));
+  // The part that every answer starts with is not something that was filled in.
+  const before = Object.fromEntries(olds.map(o => [o.id, o.value.trim() === (findItem(o.id)?.defaultValue ?? '').trim() ? '' : o.value.trim()]));
+  const says = pasteSays(id, { ...read, changes: Object.fromEntries(ids.map(x => [x, read.changes[x]])) }, before);
+  for (const x of ids) {
+    const field = mainForm.querySelector(`#inp_${x}`);
+    if (!field) continue;
+    traceAnswer(x, 'pasted');
+    setFieldValue(field, x, read.changes[x]);
+  }
+  if (!says) return;
+  showBanner(says, 'Undo', () => {
+    if (activeTypeId !== typeId) return;
+    countUndo('paste');
+    for (const old of olds) {
+      const field = mainForm.querySelector(`#inp_${old.id}`);
+      if (!field) continue;
+      old.restoreTrace();
+      setFieldValue(field, old.id, old.value);
+      curStatus()[old.id] = old.status;
+      if (old.manual) markManual(old.id);
+      paintStatus(old.id);
+    }
+    updateSecondaryCounter();
+    syncForm();
+  }, 6000);
 }
 
 /** Returns true once something was pasted. */
@@ -2820,37 +3144,15 @@ async function smartPasteField(input) {
       showBanner('Nothing copied', null, null, 2000);
       return false;
     }
-    const item = findItem(id);
-    const { text, problem } = readForField(item, raw);
+    const read = readForField(findItem(id), raw);
     const confirmed = armedPaste?.id === id && armedPaste.raw === raw;
-    if (problem && !confirmed) {
-      armPaste(id, raw, problem);
+    if (read.problem && !confirmed) {
+      armPaste(id, raw, read.problem);
       count([{ group: 'field', id: `${activeTypeId}.${id}`, action: 'blocked' }]);
       return false;
     }
-    countUse('paste');
-    disarmPaste();
-    stopAutoClear();
-    const typeId = activeTypeId;
-    const old = { value: input.value, status: curStatus()[id] ?? null, manual: manualStatus[typeId]?.[id] };
-    const restoreTrace = vetTrace.rememberField(typeId, id);
-    traceAnswer(id, 'pasted');
-    setFieldValue(input, id, text);
+    putPasted(id, read);
     input.focus();
-    if (problem) {
-      showBanner(`Pasted anyway into ${parseLabel(item.label).main}`, 'Undo', () => {
-        const field = mainForm.querySelector(`#inp_${id}`);
-        if (activeTypeId !== typeId || !field) return;
-        countUndo('paste');
-        restoreTrace();
-        setFieldValue(field, id, old.value);
-        curStatus()[id] = old.status;
-        if (old.manual) markManual(id);
-        paintStatus(id);
-        updateSecondaryCounter();
-        syncForm();
-      }, 6000);
-    }
     return true;
   } catch (err) {
     logger.captureError('clipboard', err, { action: 'smartPasteField' });
@@ -2861,6 +3163,28 @@ async function smartPasteField(input) {
   }
 }
 
+/** M-PESA codes are always in capitals. */
+function keepCapitals(input: HTMLInputElement) {
+  const text = input.value.toUpperCase();
+  if (text === input.value) return;
+  const [from, to] = [input.selectionStart, input.selectionEnd];
+  input.value = text;
+  if (document.activeElement === input) input.setSelectionRange(from, to);
+}
+
+/** Makes a long answer a little smaller, so that all of it can be read. What still does not fit is in the tooltip. */
+function fitText(input: HTMLInputElement) {
+  input.style.fontSize = '';
+  delete input.dataset.tip;
+  const isCut = () => input.scrollWidth > input.clientWidth + 1;
+  if (input.value.length < 20 || !isCut()) return;
+  for (const size of [11.5, 11, 10.5]) {
+    input.style.fontSize = `${size}px`;
+    if (!isCut()) return;
+  }
+  input.dataset.tip = input.value;
+}
+
 function keepPhoneDigits(input: HTMLInputElement) {
   const cleaned = cleanPhone(input.value);
   if (cleaned === input.value) return;
@@ -2868,6 +3192,8 @@ function keepPhoneDigits(input: HTMLInputElement) {
   input.value = cleaned;
   if (document.activeElement === input) input.setSelectionRange(caret, caret);
 }
+
+const noteForUndo = attachFieldUndo(mainForm, '.mat-input');
 
 function bindFormEvents() {
   mainForm.querySelectorAll('.mat-input').forEach(input => {
@@ -2895,6 +3221,12 @@ function bindFormEvents() {
       const t = curType();
       const allItems = t ? [...(t.required || []), ...(t.optional || [])] : [];
       const it = allItems.find(x => x.id === id);
+      const read = readForField(it, pasteText);
+      if (read.isSorted) {
+        e.preventDefault();
+        putPasted(id, read);
+        return;
+      }
       const normalized = normalizePastedValue(it, pasteText);
       if (normalized !== null) {
         e.preventDefault();
@@ -2925,6 +3257,7 @@ function bindFormEvents() {
       traceAnswer(id, e.inputType === 'insertFromPaste' || e.inputType === 'insertFromDrop' ? 'pasted' : 'typed');
       const it = findItem(id);
       if (it?.phone) keepPhoneDigits(input);
+      if (it?.kind === 'txn') keepCapitals(input);
       curValues()[id] = input.value;
       if (input.value.trim().length > 0) {
         recordFillingOrder(id);
@@ -2941,7 +3274,7 @@ function bindFormEvents() {
     const saidBtn = box.querySelector('.said-btn');
     if (saidBtn) {
       saidBtn.addEventListener('mousedown', e => e.preventDefault());
-      saidBtn.addEventListener('click', () => fillSaid(input));
+      saidBtn.addEventListener('click', () => { takeLineOffer(input); });
       input.closest('.item-row').addEventListener('dblclick', e => {
         if (e.target.closest('button') || !fillSaid(input)) return;
         input.focus();
@@ -3111,18 +3444,22 @@ function syncForm() {
   updateMiddleActionButton();
   updateDeclineButton();
   updateCallerLine();
+  paintLine();
   swapRun.update();
+  fitDiyChips();
 }
 
 /* ==========================================================================
    SIM Swap in View 360: the Swap button, and what View 360 said about each field
    ========================================================================== */
 const btnSwap = document.getElementById('btnSwap');
+const swapDone = document.getElementById('swapDone');
 /** Which type, fields and reasons it is about. Kept in the config, and always the current one. */
 const SWAP = defaultConfig.view360Swap;
 let swapView: SwapView | null = null;
 let shownSay = '';
 const SWAP_MESSAGE = 'view360Swap';
+const COMMENT_MESSAGE = 'keyComment';
 const swapReasons = (ids: string[] = []) => declineReasons(curType()).filter(r => ids.includes(r.id))
   .map(r => ({ id: r.id, name: labelMain(r.label), notForAgents: SWAP.notForAgents.ids.includes(r.id) }));
 
@@ -3161,7 +3498,7 @@ const swapRun = new SwapRun({
   },
   rules() {
     const all = (side: Record<string, string[]>) => Object.fromEntries(Object.entries(side).map(([check, ids]) => [check, swapReasons(ids)]));
-    return { caller: all(SWAP.reasons.caller), line: all(SWAP.reasons.line) };
+    return { caller: all(SWAP.reasons.caller), line: all(SWAP.reasons.line), fixable: SWAP.fixable };
   },
   send: (tab, command) => chrome.tabs.sendMessage(tab, command),
   show(view) {
@@ -3177,10 +3514,90 @@ const swapRun = new SwapRun({
     setFieldValue(input, it.id, text);
     glowFields([it.id]);
   },
+  swapped(note) {
+    const t = curType();
+    // The note is in View 360 now, so there is nothing left to copy, unless it was changed since.
+    if (!t || buildNote(t, noteInput(t)) !== note) return;
+    markCopied(t);
+    // Someone else called while View 360 was still at it.
+    if (oldForms.has(t.id)) setTimeout(clearDoneForms);
+  },
   decline: id => setDeclineReason(id),
   undecline: () => setDeclineReason(''),
-  sendsByItself: () => settings.sendSwaps === true
+  sendsByItself: () => settings.sendSwaps === true,
+  isRoutine: comment => routineComments().some(c => isSameComment(c, comment)),
+  markRoutine(comment) {
+    // Only its words are kept. The numbers in it are the customer's.
+    settings.routineComments = [...routineComments(), commentWords(comment)];
+    saveSettings();
+  },
+  count: (what, step) => {
+    if (what === 'started') noteLast('swapRun');
+    count([{ group: 'swapRun', id: what, action: step }]);
+  }
 });
+
+/** Key Comments that Swap does not stop at. The settings may come from a file. */
+function routineComments(): string[] {
+  return Array.isArray(settings.routineComments) ? settings.routineComments.filter(c => typeof c === 'string') : [];
+}
+
+const swapSideName = (side: 'caller' | 'line') => labelMain(findItem(SWAP[side])?.label ?? '');
+
+let shownSilenced = '';
+/** Key Comments that Swap does not ask about. They stay until the swap is sent, and give way to what the agent has to do. */
+function showSilenced(silenced: SwapView['silenced']) {
+  const text = silenced.length > 1 ? silenced.map(c => `${swapSideName(c.side)}: ${c.text}`).join('\n') : silenced[0]?.text ?? '';
+  if (text === shownSilenced) return;
+  shownSilenced = text;
+  if (!text) return messages.clear(COMMENT_MESSAGE);
+  messages.endPassing();
+  const title = silenced.length > 1 ? 'Key Comments' : `Key Comment · ${swapSideName(silenced[0].side)}`;
+  messages.show({ key: COMMENT_MESSAGE, title, text, look: 'calm', tone: 'warn', ms: 0, reason: text, behind: true, long: true });
+}
+
+/** It comes without being asked for, so a click that was on its way to something else must not answer it. */
+const CARD_GUARD_MS = 400;
+let cardReadyAt = 0;
+function showComment(say: Say | null) {
+  const { comment } = say ?? {};
+  if (!comment) {
+    if (commentCard.hidden) return;
+    commentCard.hidden = true;
+    document.body.classList.remove('commenting');
+    document.getElementById('app').style.removeProperty('--ask');
+    messages.hold(declineState !== 'closed');
+    return;
+  }
+  removeDecline();
+  document.getElementById('commentWho').textContent = `${swapSideName(comment.side)} · ${`0${comment.number}`.replace(/^(\d{4})(\d{3})(\d{3})$/, '$1 $2 $3')}`;
+  commentQuiet.checked = false;
+  commentCard.hidden = false;
+  const text = document.getElementById('commentText');
+  text.textContent = say.text;
+  text.scrollTop = 0;
+  markMore();
+  cardReadyAt = performance.now() + CARD_GUARD_MS;
+  document.body.classList.add('commenting');
+  messages.hold(true);
+  // The form ends where the card starts, so that every field can still be reached, and the one in use stays in sight.
+  document.getElementById('app').style.setProperty('--ask', `${Math.max(0, commentCard.offsetHeight - document.querySelector<HTMLElement>('.footer-bar').offsetHeight)}px`);
+  if (mainForm.contains(document.activeElement)) document.activeElement.scrollIntoView({ block: 'nearest' });
+}
+/** Fades the last row of a comment that goes on below it. */
+function markMore() {
+  const text = document.getElementById('commentText');
+  text.classList.toggle('more', text.scrollHeight - text.clientHeight - text.scrollTop > 2);
+}
+document.getElementById('commentText').addEventListener('scroll', markMore, { passive: true });
+function answerComment(isDeclined: boolean) {
+  if (performance.now() < cardReadyAt) return;
+  if (!isDeclined) return swapRun.carryOn(commentQuiet.checked);
+  swapRun.declineComment();
+  openDecline(true);
+}
+document.getElementById('commentGo').onclick = () => answerComment(false);
+document.getElementById('commentDecline').onclick = () => answerComment(true);
 
 /** Picks a reason without copying the note, or takes it off. */
 function setDeclineReason(id: string) {
@@ -3199,14 +3616,22 @@ function pickSwapReason(id: string) {
 }
 
 const CHIP_ICONS = { ok: 'M2 6.5 5 9.5 10 3', warn: 'M6 2v5M6 9.8v.2', bad: 'M3 3l6 6M9 3l-6 6', load: 'M6 1.5A4.5 4.5 0 1 1 1.5 6' };
+const smallIcon = (path: string, size: number, stroke: number) =>
+  `<svg viewBox="0 0 12 12" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+const SWAP_ICONS: Partial<Record<string, string>> = {
+  Swapped: smallIcon(CHIP_ICONS.ok, 11, 2), Home: smallIcon('M1.3 6 6 1.9 10.7 6M2.8 5v5.1h6.4V5', 12, 1.3)
+};
 
 function paintSwap() {
   btnSwap.hidden = !swapView;
-  const button = swapView?.button ?? { label: 'Swap', look: '' };
-  if (btnSwap.textContent !== button.label) btnSwap.textContent = button.label;
+  const button: SwapView['button'] = swapView?.button ?? { label: 'Swap', look: '' };
+  if (btnSwap.textContent !== button.label) btnSwap.innerHTML = (SWAP_ICONS[button.label] ?? '') + escapeHtml(button.label);
+  swapDone.hidden = !button.done;
+  if (swapDone.textContent !== (button.done ?? '')) swapDone.innerHTML = button.done ? (SWAP_ICONS[button.done] ?? '') + escapeHtml(button.done) : '';
   btnSwap.classList.toggle('go', button.look === 'go');
   btnSwap.classList.toggle('stop', button.look === 'stop');
-  btnSwap.setAttribute('aria-disabled', String(!button.look));
+  btnSwap.classList.toggle('done', button.look === 'done');
+  btnSwap.setAttribute('aria-disabled', String(!button.look || button.look === 'done'));
 
   const chips = new Map(Object.entries(swapView?.chips ?? {}).map(([key, chip]) =>
     [key === 'caller' ? SWAP.caller : key === 'line' ? SWAP.line : curType()?.optional.find(it => it.v360?.split('|').includes(key))?.id, chip]));
@@ -3225,11 +3650,12 @@ function paintSwap() {
     el.className = `chip360 ${chip.kind}`;
     el.dataset.tip = chip.tip;
     el.setAttribute('aria-label', chip.tip);
-    el.innerHTML = `<svg viewBox="0 0 12 12" width="9" height="9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${CHIP_ICONS[chip.kind]}"/></svg>${escapeHtml(chip.word || '360')}`;
+    el.innerHTML = smallIcon(CHIP_ICONS[chip.kind], 9, 2.2) + escapeHtml(chip.word || '360');
   }
 
   if (SWAP.notForAgents.ids.some(id => findItem(id) && curStatus()[id] === 'failed')) btnDecline.dataset.tip = SWAP.notForAgents.tip;
   else delete btnDecline.dataset.tip;
+  showSilenced(swapView?.silenced ?? []);
   saySwap(swapView?.say ?? null, swapView?.asked ?? 0);
 }
 
@@ -3243,7 +3669,8 @@ function saySwap(say: Say | null, asked: number) {
   // An answer to a click must not wait behind a short message. The one about a barred line comes unasked, so that one can.
   if (say && !shownSay.startsWith(kind) && !say.actions?.some(a => !a.reason)) messages.endPassing();
   shownSay = now;
-  if (!say) return;
+  showComment(say);
+  if (!say || say.comment) return;
   messages.show({
     key: SWAP_MESSAGE, title: say.title, text, look: say.look, tone: say.tone, ms: say.ms ?? 0, reason: kind,
     actions: say.actions?.map(({ label, reason }) => ({
@@ -3305,7 +3732,8 @@ function hasFormContent(t) {
   return !!t && (hasWork(t) || (!!callerField(t) && callingNumber !== '' && callingNumber !== autoNumber));
 }
 
-async function doCopy(byDecline = false) {
+/** `isPrompted`: copied again from a reminder. */
+async function doCopy(byDecline = false, isPrompted = false) {
   const t = curType();
   if (t?.contacts) {
     contactsView.submit();
@@ -3323,12 +3751,13 @@ async function doCopy(byDecline = false) {
     return;
   }
 
-  markCopied(t);
+  markCopied(t, '', isPrompted);
   if (byDecline) messages.show(copiedMessage(text));
   else countUse('copy');
   showCopied();
 
-  if (t) {
+  // One reminder at a time, and the note is not finished, so it is not cleared either.
+  if (t && !remindOfLine(t)) {
     const st = curStatus();
     const v = curValues();
     const allItems = [...(t.required || []), ...(t.optional || [])];
@@ -3360,7 +3789,7 @@ async function doCopy(byDecline = false) {
         7000,
         'warn'
       );
-    }
+    } else if (!isPrompted) remindOfBlanks(t);
     startAutoClear(t.id);
   }
 }
@@ -3387,7 +3816,8 @@ function updateMiddleActionButton(forceMode?: string) {
   if (!btnPaste || !btnClear) return;
   const hasSomething = canClear();
 
-  const canPaste = forceMode === 'paste' || lastDetectedClipboardPasteable;
+  // Types with saved contacts have a Paste button of their own, at the top.
+  const canPaste = !curType()?.contacts && (forceMode === 'paste' || lastDetectedClipboardPasteable);
   // It looks off but can be pressed, and then says that there is nothing to clear.
   btnClear.classList.toggle('idle', !hasSomething);
   // Clear keeps its place when there is nothing to clear, so the buttons beside it never change size.
@@ -3441,14 +3871,19 @@ async function doPasteWholeVetting(clipText = null) {
     return;
   }
 
+  const isNote = !curType()?.contacts || isVettingClipboardText(text, types);
+  if (!isNote) {
+    contactsView.take(text);
+    return;
+  }
   countUse('paste');
   const parsed = parseVettingText(text, types, activeTypeId);
   if (parsed.typeId && parsed.typeId !== activeTypeId) {
     switchToType(parsed.typeId);
   }
   if (curType()?.contacts) {
-    // There are no boxes for the rest of the note here.
-    contactsView.takeCode(text);
+    // Of a note only the code has a box here.
+    contactsView.take(codesIn(text).join(' '));
     return;
   }
 
@@ -3606,6 +4041,16 @@ function closeEditView() {
   renderForm();
 }
 
+/** Removing is one click, so getting it back is one too. */
+function offerItemBack(text: string, putBack: () => void) {
+  messages.show({ key: 'removed', text, ms: 8000, actions: [{ label: 'Undo', run: () => {
+    putBack();
+    saveTypes();
+    if (editView.style.display !== 'none') renderEditView();
+    else renderForm();
+  } }] });
+}
+
 function renderEditView() {
   const t = curType();
   let html = `
@@ -3632,7 +4077,7 @@ function renderEditView() {
 
     <div class="section-head" style="margin-top:14px;">
       <span>Primary Items</span>
-      <span style="font-size:9.5px;color:var(--text-dim);">Use ▲▼ to Reorder</span>
+      <span style="font-size:10px;color:var(--text-dim);">▲▼ to Move</span>
     </div>
     <div id="editReqList">
       ${t.required.map((it, i) => createEditRowHtml(it, 'required', i, t.required.length, t.required)).join('')}
@@ -3641,7 +4086,7 @@ function renderEditView() {
 
     <div class="section-head" style="margin-top:14px;">
       <span>Secondary Items</span>
-      <span style="font-size:9.5px;color:var(--text-dim);">Use ▲▼ or Alt+↑/↓ to Reorder</span>
+      <span style="font-size:10px;color:var(--text-dim);">▲▼ or Alt+↑/↓ to Move</span>
     </div>
     <div id="editOptList">
       ${t.optional.map((it, i) => createEditRowHtml(it, 'optional', i, t.optional.length, t.optional)).join('')}
@@ -3650,7 +4095,7 @@ function renderEditView() {
 
     <div class="section-head" style="margin-top:14px;">
       <span>DIY & Advice Actions</span>
-      <span style="font-size:9.5px;color:var(--text-dim);">Chips for Post-Vetting Guidance</span>
+      <span style="font-size:10px;color:var(--text-dim);">Chips for Post-Vetting Guidance</span>
     </div>
     <div id="editDiyList">
       ${((t.diyActions) || []).map((diy, i) => `
@@ -4018,9 +4463,11 @@ function bindEditEvents() {
         const delBtn = targetEl.closest('.btn-del-diy');
         const dIdx = parseInt((delBtn instanceof HTMLElement ? delBtn.dataset.diyIdx : '') || '-1', 10);
         if (t.diyActions && t.diyActions[dIdx]) {
-          t.diyActions.splice(dIdx, 1);
+          const { diyActions } = t;
+          const [diy] = diyActions.splice(dIdx, 1);
           saveTypes();
           renderEditView();
+          offerItemBack(`${diy.label || 'Action'} removed`, () => { diyActions.splice(Math.min(dIdx, diyActions.length), 0, diy); });
         }
       } else if (targetEl.id === 'btnNewVettingType' || targetEl.closest('#btnNewVettingType')) {
         const newId = 'type_' + uid();
@@ -4106,17 +4553,18 @@ function bindEditEvents() {
     if (targetEl.closest('[data-del]')) {
       const it = list[idx];
       list.splice(idx, 1);
-      if (it && it.group) {
-        const remaining = list.filter(x => x.group === it.group);
-        if (remaining.length <= 1) {
-          remaining.forEach(r => {
-            delete r.group;
-            delete r.groupLabel;
-          });
-        }
+      const alone = it?.group ? list.filter(x => x.group === it.group) : [];
+      const untied = alone.length === 1 ? { ...alone[0] } : null;
+      if (untied) {
+        delete alone[0].group;
+        delete alone[0].groupLabel;
       }
       saveTypes();
       renderEditView();
+      offerItemBack(`${labelMain(it.label) || 'Item'} removed`, () => {
+        list.splice(Math.min(idx, list.length), 0, it);
+        if (untied) Object.assign(alone[0], { group: untied.group, groupLabel: untied.groupLabel });
+      });
       return;
     } else if (targetEl.closest('[data-move]')) {
       const moveTarget = targetEl.closest('[data-move]');
@@ -4521,7 +4969,7 @@ function initMenu() {
 /* ==========================================================================
    Quick SMS & Quick Interaction Templates
    ========================================================================== */
-const CURRENT_SMS_VERSION = 5;
+const CURRENT_SMS_VERSION = 7;
 
 const DEFAULT_QUICK_SMS: QuickSmsTemplate[] = defaultConfig.quickSmsTemplates;
 
@@ -4561,9 +5009,8 @@ async function loadQuickTemplates() {
           modified = true;
         }
       }
-    } else if (savedSmsVer < CURRENT_SMS_VERSION && updateTemplates(quickSmsTemplates, DEFAULT_QUICK_SMS)) {
-      modified = true;
     }
+    if (savedSmsVer < CURRENT_SMS_VERSION && updateTemplates(quickSmsTemplates, DEFAULT_QUICK_SMS)) modified = true;
     if (savedSmsVer < CURRENT_SMS_VERSION) Storage.set('vpad.quick_sms_version', CURRENT_SMS_VERSION);
 
     for (const defSms of DEFAULT_QUICK_SMS) {
@@ -4695,17 +5142,6 @@ function triggerSmsCardCopyFeedback(card: HTMLElement, textToCopy: string, onCop
     btnCopy.innerHTML = renderIcon('Check', { size: 11, strokeWidth: 2.5 });
   }
 
-  // Morph footer action hint
-  const hint = card.querySelector<HTMLElement>('.sms-action-hint');
-  const originalHintText = hint?.getAttribute('data-orig-hint') || hint?.textContent || 'Click to copy';
-  if (hint) {
-    if (!hint.hasAttribute('data-orig-hint')) {
-      hint.setAttribute('data-orig-hint', originalHintText);
-    }
-    hint.classList.add('copied');
-    hint.textContent = '✓ Copied to clipboard!';
-  }
-
   // Clear existing timer if any
   const existingTimer = copyFeedbackTimers.get(card);
   if (existingTimer) clearTimeout(existingTimer);
@@ -4716,10 +5152,6 @@ function triggerSmsCardCopyFeedback(card: HTMLElement, textToCopy: string, onCop
     if (btnCopy) {
       btnCopy.classList.remove('copied');
       btnCopy.innerHTML = renderIcon('Copy', { size: 11 });
-    }
-    if (hint) {
-      hint.classList.remove('copied');
-      hint.textContent = hint.getAttribute('data-orig-hint') || originalHintText;
     }
     copyFeedbackTimers.delete(card);
   }, 1350);
@@ -4753,7 +5185,7 @@ function renderTemplateCards(container, list, type) {
     }
 
     const textLen = (item.text || '').length;
-    const smsSegments = textLen === 0 ? 0 : textLen <= 160 ? 1 : Math.ceil(textLen / 153);
+    const smsSegments = smsCount(item.text || '');
     const vars = parseTemplateVariables(item.text || '');
     const isDiy = usages.length > 0;
 
@@ -4761,6 +5193,7 @@ function renderTemplateCards(container, list, type) {
       <div class="template-card ${isDiy ? 'is-diy-linked' : ''}" data-template-id="${escapeHtml(item.id)}">
         <div class="template-card-header">
           <span class="template-card-title">${escapeHtml(item.title)}</span>
+          ${smsSegments > 1 && type === 'sms' ? `<span class="sms-count" title="${textLen} characters">${smsSegments} SMS</span>` : ''}
           <div class="template-card-actions">
             <button type="button" class="ibtn copy-tpl-btn" data-template-id="${escapeHtml(item.id)}" title="${vars.length > 0 ? 'Fill variables & copy' : 'Copy SMS directly'}" aria-label="Copy template">
               ${renderIcon('Copy', { size: 11 })}
@@ -4773,24 +5206,17 @@ function renderTemplateCards(container, list, type) {
             </button>
           </div>
         </div>
+        <div class="template-card-body">${highlightVariables(item.text)}</div>
         ${usages.length > 0 ? `
           <div class="sms-diy-tag-row">
-            ${usages.map(u => `
+            ${usages.filter((u, i) => usages.findIndex(x => x.typeId === u.typeId) === i).map(u => `
               <button type="button" class="sms-diy-chip" data-type-id="${escapeHtml(u.typeId)}" title="Linked to DIY chip in '${escapeHtml(u.typeName)}'. Click to switch to this vetting type.">
                 ${renderIcon('Zap', { size: 10, strokeWidth: 2.2 })}
-                <span>${escapeHtml(u.typeName)}: ${escapeHtml(u.chipLabel)}</span>
+                <span>${escapeHtml(u.typeName)}</span>
               </button>
             `).join('')}
           </div>
         ` : ''}
-        <div class="template-card-body">${highlightVariables(item.text)}</div>
-        <div class="template-card-footer">
-          <div class="sms-meta-info">
-            <span class="sms-char-badge">${textLen} chars · ${smsSegments} SMS</span>
-            ${vars.length > 0 ? `<span class="sms-vars-badge">${vars.length} variable${vars.length > 1 ? 's' : ''}</span>` : ''}
-          </div>
-          <span class="sms-action-hint">${vars.length > 0 ? 'Click to fill & send' : 'Click to copy'}</span>
-        </div>
       </div>
     `;
   }).join('');
@@ -5943,6 +6369,20 @@ function renderSettingsView() {
     };
   }
 
+  const routine = routineComments();
+  document.getElementById('routineBox').hidden = !routine.length;
+  document.getElementById('routineList').replaceChildren(...routine.map(comment => {
+    const row = document.createElement('div');
+    row.className = 'routine-row';
+    row.innerHTML = `<span>${escapeHtml(comment)}</span><button type="button" data-tip="Stop for it again" aria-label="Stop for it again">${renderIcon('X', { size: 12, strokeWidth: 2.4 })}</button>`;
+    row.querySelector('button').onclick = () => {
+      settings.routineComments = routineComments().filter(c => c !== comment);
+      saveSettings();
+      renderSettingsView();
+    };
+    return row;
+  }));
+
   // Export Configuration & Data
   const btnExportData = document.getElementById('btnExportData');
   if (btnExportData) {
@@ -6044,7 +6484,7 @@ function renderSettingsView() {
             for (const [typeId, incoming] of Object.entries(data.contacts)) {
               const book = readBook(saved[typeId]);
               keptNumbers += mergeBook(book, readBook(incoming)).length;
-              saved[typeId] = book;
+              saved[typeId] = savedBook(book);
             }
             await Storage.set(CONTACTS_KEY, saved);
           }
@@ -6280,7 +6720,7 @@ let escHasPanel = false;
 window.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   escHasPanel = declineState !== 'closed' || menuDropdown?.style.display !== 'none' || !!document.getElementById('activeSakaPopover')
-    || !!document.querySelector('.c-select.open, .type-sheet.open, .modal-card:not([style*="none"]), .contacts-mode.dock-open');
+    || !!document.querySelector('.c-select.open, .type-sheet.open, .modal-card:not([style*="none"])');
 }, true);
 
 const shortcutHandlers = {
@@ -6364,7 +6804,6 @@ const shortcutHandlers = {
     if (typeof closeVarFillModal === 'function') closeVarFillModal();
     if (typeof closeTemplateEditModal === 'function') closeTemplateEditModal();
     closeInfoPopover();
-    if (curType()?.contacts) contactsView.close();
     if (!escHasPanel) messages.close();
   },
   copyVetting: () => {
@@ -6570,7 +7009,7 @@ function toggleNotesView() {
 /* ==========================================================================
    Initialization
    ========================================================================== */
-const CURRENT_CONFIG_VERSION = 25;
+const CURRENT_CONFIG_VERSION = 30;
 
 function syncVettingTypesWithDefaults(userTypes: VettingType[]): { types: VettingType[]; modified: boolean } {
   const defaults = defaultVettingTypes();

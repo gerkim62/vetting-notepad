@@ -23,7 +23,7 @@ describe('upgrading saved settings', () => {
     const start = saved.find(t => t.id === 'startkey')!;
     expect(start.optional.find(f => f.id === 'sk_sec_questions')).toMatchObject({ role: 'action', itemType: 'action', excludeFromCount: true });
     expect(start.optional.map(f => f.id)).toEqual(defaults().find(t => t.id === 'startkey')!.optional.map(f => f.id));
-    expect(start.diyActions?.some(d => d.smsId === 'sms_pin_secondary_334')).toBe(true);
+    expect(start.diyActions?.some(d => d.smsId === 'sms_pin_forgot_334')).toBe(true);
     expect(saved.some(t => t.id === 'till_puk')).toBe(true);
     expect(saved.find(t => t.id === 'swap')!.optional.find(f => f.id === 'sw_fdn1')?.v360).toBe('fdns');
   });
@@ -68,7 +68,22 @@ describe('upgrading saved settings', () => {
   it('changes nothing the second time', () => {
     const saved = v3();
     upgradeTypes(saved, defaults(), 3);
-    expect(upgradeTypes(saved, defaults(), 25)).toBe(false);
+    expect(upgradeTypes(saved, defaults(), 26)).toBe(false);
+  });
+
+  it('shortens the PIN buttons and puts PIN Reset first, but keeps the agent’s own wording and buttons', () => {
+    const start = () => defaults().find(t => t.id === 'startkey')!;
+    const old = start();
+    const [reset, manager] = old.diyActions!;
+    const mine = { id: 'mine', label: 'Mine', adviceText: 'Mine' };
+    old.diyActions = [{ ...manager!, label: 'DIY PIN Manager (*334#)' }, mine, { ...reset!, label: 'PIN Reset (Secondary No.)', adviceText: 'Educated on *334# M-PESA PIN reset via Secondary Number', smsId: 'sms_pin_secondary_334' }];
+    expect(upgradeTypes([old], [start()], 25)).toBe(true);
+    expect(old.diyActions.map(d => d.label)).toEqual(['PIN Reset', 'Mine', 'PIN Manager']);
+    expect(old.diyActions[0]).toMatchObject({ adviceText: 'Educated on *334# M-PESA PIN reset', smsId: 'sms_pin_forgot_334' });
+    old.diyActions[0]!.label = 'Reset it';
+    old.diyActions.reverse();
+    expect(upgradeTypes([old], [start()], 26)).toBe(false);
+    expect(old.diyActions.map(d => d.label)).toEqual(['PIN Manager', 'Mine', 'Reset it']);
   });
 });
 
@@ -176,10 +191,11 @@ it('turns a saved Paybill type into contacts, and deletes only its old fields', 
 it('adds a new contacts setting to a saved type and keeps the rest', () => {
   const saved = defaults();
   const mine = saved.find(t => t.contacts)!;
-  delete mine.contacts!.about;
+  delete mine.contacts!.smsNoCode;
+  mine.contacts!.about = 'As it said before';
   mine.contacts!.sms = 'my_sms';
   expect(upgradeTypes(saved, defaults(), 12)).toBe(true);
-  expect(mine.contacts).toMatchObject({ sms: 'my_sms', about: expect.stringContaining('reversal SMS') });
+  expect(mine.contacts).toMatchObject({ sms: 'my_sms', smsNoCode: 'sms_paybill_contact', about: expect.stringContaining('Organizations you save') });
 });
 
 it('version 23 connects airtime to View 360, and says what the Paybill contacts are for', () => {

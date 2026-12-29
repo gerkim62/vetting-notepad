@@ -30,7 +30,7 @@ export interface VettingField {
   /** A phone number: the length guide follows its first characters, and only digits are kept. */
   phone?: boolean;
   /** What the field holds, used to stop a wrong paste. */
-  kind?: 'id' | 'year' | 'serial' | 'money' | 'name';
+  kind?: 'id' | 'year' | 'serial' | 'money' | 'name' | 'txn';
   /** The number the customer is calling from. It is the same in every vetting type. */
   caller?: boolean;
   /** Listed with the required fields, but may be left empty. */
@@ -67,6 +67,8 @@ export interface VettingDiyAction {
   smsId?: string;
   /** The version that linked the SMS, so that saved buttons get it once. */
   smsSince?: number;
+  /** SMS that were linked before. Saved buttons that still link one get the SMS of now. */
+  smsWas?: string[];
   /** Earlier wordings of the label and the note. Saved ones that still say this get the new wording. */
   was?: string[];
   varMap?: Record<string, string>;
@@ -76,7 +78,9 @@ export interface VettingDiyAction {
 /** Shows saved contacts and an SMS in place of the questions. The names are those of the SMS template's blanks. */
 export interface ContactSmsSettings {
   sms: string;
-  /** Says what the contacts are for while none is saved. */
+  /** The SMS without a transaction code: only who to contact. */
+  smsNoCode?: string;
+  /** Says what the saved list is for while it is empty. */
   about?: string;
   name: string;
   phone: string;
@@ -105,6 +109,8 @@ export interface VettingType {
   since?: number;
   /** Config version that last changed the order of the secondary questions. */
   orderSince?: number;
+  /** The same for the self-service buttons. */
+  diyOrderSince?: number;
   /** The same for the reasons to decline. */
   reasonOrderSince?: number;
   /** Ready-made comments that were reworded. The user's own comments are not touched. */
@@ -161,6 +167,8 @@ export interface QuickSmsTemplate {
   /** Earlier texts and titles. Saved templates that still say this get the new one. */
   was?: string[];
   titleWas?: string[];
+  /** A default that this one took the place of, with its text. */
+  replaces?: { id: string; text: string };
 }
 
 /** A DIY guide in the Quick notes window: its SMS template, and the note for each way it was given. */
@@ -173,12 +181,22 @@ export interface QuickGuide {
   ask?: { number: string; code: string; codeLength: number };
 }
 
+/** The line of a vetting, which is offered from View 360 while it is empty. By field id, in the config. */
+export interface LineOffer {
+  /** The calling number is never the line this is about. */
+  notCaller?: boolean;
+  /** The type to offer when the calling number is typed here, or is the one that is open in View 360. */
+  ownLine?: { type: string; label: string; tip: string };
+}
+
 export interface QuickNotesConfig {
+  /** The notes with this id are also right beside the button, one click away. */
+  beside?: string;
   /** The choices at the top, which are added to every note. `start` is 'sent', 'educated' or ''. */
   extras: { id: string; name: string; start: string }[];
   /** `label` is what the button says when the whole note is too long for it. */
   /** `without` names the choices at the top that this note never mentions, by their ids. */
-  /** `id` and `name` are for My stats, where notes with the same id are one. */
+  /** `id` and `name` are for My stats, where notes with the same id are told apart by their `sla`. */
   notes: { id: string; name: string; text: string; label?: string; sla?: string; without?: string[] }[];
   /** The guides under their headings. */
   groups: { title: string; guides: QuickGuide[] }[];

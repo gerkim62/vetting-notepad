@@ -1,4 +1,4 @@
-import { summarize, toCsv, typesOf, type FieldStats, type Ranked, type StatNames, type Stats, type StatsBook, type Summary, type TypeStats } from './stats.js';
+import { MAX_BYTES, bytesOf, summarize, toCsv, typesOf, type FieldStats, type Ranked, type StatNames, type Stats, type StatsBook, type Summary, type TypeStats } from './stats.js';
 import { escapeHtml } from './utils.js';
 
 const PERIODS = [
@@ -21,9 +21,11 @@ const top = (counts: Record<string, number>): string | undefined => Object.entri
 const TIMES: Record<string, string> = { under1: 'under 1 min', '1to2': '1-2 min', '2to4': '2-4 min', '4to10': '4-10 min', over10: 'over 10 min, may be left open' };
 const NEXT: Record<string, string> = { sms: 'an SMS', note: 'a quick note', switch: 'another type', edit: 'an edit', clear: 'Clear', other: 'something else' };
 const FIELD: [string, string][] = [
-  ['from360', 'from 360'], ['pasted', 'pasted'], ['typed', 'typed'], ['said', 'customer said'], ['fromnote', 'from a note'], ['carried', 'from another type'],
-  ['changed', 'changed'], ['failed', 'failed'], ['early', 'answered early'], ['blocked', 'paste refused']
+  ['from360', 'from 360'], ['pasted', 'pasted'], ['typed', 'typed'], ['said', 'customer said'], ['used360', 'offered by 360'], ['fromnote', 'from a note'], ['carried', 'from another type'],
+  ['changed', 'changed'], ['failed', 'failed'], ['early', 'answered early'], ['late', 'answered late'],
+  ['failed360', 'failed by 360'], ['same360', 'same as in 360'], ['other360', 'not the one in 360'], ['blank', 'blank'], ['blank360', 'blank with a line in 360'], ['blocked', 'paste refused']
 ];
+const BEFORE: Record<string, string> = { sms: 'an SMS', note: 'a quick note', swapRun: 'Swap', decline: 'Decline', other: 'only answers' };
 const requests = (n: number): string => `${number(n)} ${n === 1 ? 'request' : 'requests'}`;
 
 export interface StatsViewDeps {
@@ -88,23 +90,42 @@ export class StatsView {
 
   /** What is known about one type. It opens on a click, so the page stays short. */
   private type(t: TypeStats): string {
-    const { end, time, trace, next } = t;
+    const { end, time, trace, next, before } = t;
     const timed = add(time);
     const cleared = add(trace, 'cleared', 'clearedNewCall');
     const { none: _none, ...acted } = next;
     const after = top(acted);
     const band = top(time);
+    const last = top(before);
     const lines: [string, string][] = [
       ['Results', [['passed', 'passed'], ['failed', 'failed'], ['declined', 'declined'], ['unfinished', 'unfinished']]
         .filter(([a = '']) => end[a]).map(([a = '', text]) => `${number(end[a] ?? 0)} ${text}`).join(', ')],
       ['Time to copy', band ? `mostly ${TIMES[band]}: ${share(time[band], timed)}, includes talking` : ''],
+      ['Clicks to copy', trace.clicks && trace.clickVets ? `about ${number(Math.round(trace.clicks / trace.clickVets))} in each vet` : ''],
       ['After a copy', after ? `most often ${NEXT[after]}: ${share(next[after], add(next))}` : ''],
       ['Copied again', trace.recopied ? `${share(trace.recopied, t.vets)}, after a change` : ''],
-      ['Not copied', cleared ? `${share(cleared, t.vets + cleared)} cleared` : '']
+      ['Not copied', cleared ? `${share(cleared, t.vets + cleared)} cleared` : ''],
+      ['Before that', last ? `most often ${BEFORE[last]}: ${share(before[last], add(before))}` : '']
     ];
     return `<details class="st-type"><summary><span>${escapeHtml(t.name)}</span><b>${number(t.vets)}</b></summary>
       <dl>${lines.filter(([, text]) => text).map(([name, text]) => `<dt>${name}</dt><dd>${text}</dd>`).join('')}</dl>
       ${t.fields.length ? `<h4>Fields, in ${number(t.vets)} ${t.vets === 1 ? 'vet' : 'vets'}</h4>${t.fields.map(f => this.field(f)).join('')}` : ''}</details>`;
+  }
+
+  /** How the Swap button did. */
+  private swaps({ swap }: Summary): string {
+    if (!swap.started) return '';
+    const ends = [[swap.swapped, 'swapped'], [swap.failed, 'did not pass a check'], [swap.stopped, 'stopped by you'], [swap.left, 'could not go on']]
+      .filter(([n]) => n).map(([n, text]) => `${number(Number(n))} ${text}`).join(', ');
+    return `<section><h3>Swap button</h3><p>Started ${number(swap.started)} ${swap.started === 1 ? 'time' : 'times'}${ends ? `: ${ends}` : ''}.${
+      swap.saved ? ` It saved about ${number(swap.saved)} ${swap.saved === 1 ? 'click' : 'clicks'}.` : ''}</p></section>`;
+  }
+
+  /** How full it is. A sliver shows as soon as there is anything. */
+  private space(): string {
+    const bytes = bytesOf(this.stats);
+    return `<div class="st-space"><i style="width:${Math.min(100, Math.max(0.5, bytes / MAX_BYTES * 100))}%"></i></div>
+        <p>${number(bytes)} of ${number(MAX_BYTES)} bytes used. When it is full, the oldest day goes first.</p>`;
   }
 
   private draw(): void {
@@ -125,12 +146,14 @@ export class StatsView {
       ${vets ? `<section><h3>How vets end</h3><div class="st-ends">${[['Passed', s.passed], ['Failed', s.failed], ['Declined', s.declined]].map(([name, n]) =>
         `<div><b>${number(Number(n))}</b><span>${name}</span></div>`).join('')}</div>${s.reasons.length ? `<h4>Why declined</h4>${this.bars(s.reasons)}` : ''}</section>` : ''}
       ${vets ? `<section><h3>By type</h3>${types.length ? types.map(t => this.type(t)).join('') : '<p>Not measured yet. It starts with your next vet.</p>'}</section>` : ''}
+      ${this.swaps(s)}
       ${s.guides.length ? `<section><h3>DIY guides</h3><table><tr><th>Guide</th><th>Sent</th><th>Educated</th></tr>${s.guides.map(g =>
         `<tr><td>${escapeHtml(g.name)}</td><td>${number(g.sent)}</td><td>${number(g.educated)}</td></tr>`).join('')}</table></section>` : ''}
       <section><h3>Features you use</h3>${s.used.length ? this.bars(s.used, 'used') : ''}
         ${s.unused.length ? `<h4>Not used ${when}</h4><p>${escapeHtml(s.unused.join(', '))}</p>` : ''}</section>
       ${s.busiest ? this.hours(s) : ''}
-      <footer>Only totals are saved, on this computer, for 90 days: requests per hour, and per day what you use, how forms are filled, how vets end and rough time ranges. No names, numbers, anything you type, or list of calls. An exported file is yours to delete.
+      <footer>Only totals are saved, on this computer, for 90 days: requests per hour, and per day what you use, how forms are filled, how swaps and vets end and rough time ranges. No names, numbers, anything you type, or list of calls. An exported file is yours to delete.
+        ${this.space()}
         <div class="st-actions"><button type="button" data-export>Export raw</button><button type="button" data-clear>Clear my stats</button></div></footer>`;
   }
 

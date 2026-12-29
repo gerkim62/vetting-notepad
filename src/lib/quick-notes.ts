@@ -18,6 +18,8 @@ export interface QuickNotesDeps {
   onOpen: (isOpen: boolean) => void;
   /** For My stats. A guide is counted once each time the window is open. */
   count: (group: 'note' | 'diy', id: string, action: 'copied' | 'sent' | 'educated') => void;
+  /** A note was copied beside the button, without the window. */
+  onBeside?: () => void;
   onCopyFailed: () => void;
 }
 
@@ -41,6 +43,10 @@ export function noteEnding(config: QuickNotesConfig, choices: Choices, without: 
   return educated ? `. Educated on ${educated}` : '';
 }
 
+/** What a note is counted as. Notes with the same id differ in how long it takes. */
+export const noteId = ({ notes }: QuickNotesConfig, note: QuickNotesConfig['notes'][number]): string =>
+  (note.sla && notes.some(n => n !== note && n.id === note.id) ? `${note.id}_${note.sla}` : note.id);
+
 const digits = (text: string): string => text.replace(/[\s-]/g, '');
 const isMobile = (text: string): boolean => /^(\+?254|0)?[17]\d{8}$/.test(text);
 
@@ -55,6 +61,10 @@ const BUBBLE_EDGE = 8;
 /** The window behind the lightning button: ready notes and DIY guides, each one click away. */
 export class QuickNotes {
   private choices: Choices;
+  /** The buttons beside the lightning button. */
+  private beside: HTMLElement[] = [];
+  /** Everything in the window but the boxes for details. */
+  private readonly list: HTMLElement;
   /** All guides in the order of their buttons. */
   private readonly guides: QuickGuide[];
   /** Guides whose SMS was copied since the window was opened. */
@@ -64,8 +74,12 @@ export class QuickNotes {
   /** 'ticking' and 'shrinking' take no more clicks. */
   private state: 'closed' | 'open' | 'ticking' | 'shrinking' = 'closed';
   private closeTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The window opened under a pointer that has not moved since, which is not a question about what is under it. */
+  private isResting = false;
   private previewTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly preview: HTMLElement;
+  /** In the strip that the window leaves free, in line with the lightning button. It is part of the overlay, which closes on any click. */
+  private readonly x: HTMLButtonElement;
   private readonly form: HTMLFormElement;
   private readonly number: HTMLInputElement;
   private readonly code: HTMLInputElement;
@@ -105,7 +119,7 @@ export class QuickNotes {
     this.form.append(this.go, this.problem);
     this.form.addEventListener('submit', e => { e.preventDefault(); void this.sendAsked(); });
 
-    const list = make('div', 'qn-list');
+    const list = this.list = make('div', 'qn-list');
     list.innerHTML = `
       <div class="qn-extras">${config.extras.map(x => `<div role="group" aria-label="${escapeHtml(x.name)}"><b>${escapeHtml(x.name)}</b>${
         [['sent', 'Sent'], ['educated', 'Educated']].map(([value, text]) =>
@@ -124,8 +138,16 @@ export class QuickNotes {
     this.preview.hidden = true;
     this.preview.ariaHidden = 'true';
     root.after(this.preview);
+    this.x = Object.assign(make('button', 'qn-x'), { type: 'button', ariaLabel: 'Close' });
+    this.x.innerHTML = renderIcon('X', { size: 16 });
+    overlay.replaceChildren(this.x);
     root.addEventListener('click', e => this.onClick(e));
-    root.addEventListener('mouseover', e => this.onHover(e));
+    root.addEventListener('mouseover', e => { if (!this.isResting) this.onHover(e); });
+    root.addEventListener('mousemove', e => {
+      if (!this.isResting || (e.movementX === 0 && e.movementY === 0)) return;
+      this.isResting = false;
+      this.onHover(e);
+    });
     root.addEventListener('mouseleave', () => this.hidePreview());
     overlay.addEventListener('click', () => this.close());
     // Before every other listener: Esc closes this window only, and Ctrl+Enter must not copy the vetting note behind it.
@@ -134,13 +156,54 @@ export class QuickNotes {
 
   get isOpen(): boolean { return this.state === 'open' || this.state === 'ticking'; }
 
-  setChoices(saved: unknown): void { this.choices = readChoices(this.config, saved); }
+  setChoices(saved: unknown): void {
+    this.choices = readChoices(this.config, saved);
+    this.tellBeside();
+  }
+
+  /** Puts the notes that are copied most in a row beside the button. */
+  showBeside(box: HTMLElement): void {
+    const list = this.config.notes.map((n, i) => ({ n, i })).filter(({ n }) => n.id === this.config.beside);
+    box.hidden = list.length === 0;
+    box.innerHTML = `<span>${escapeHtml(list[0]?.n.name ?? '')}</span>${list.map(({ n, i }) =>
+      `<button type="button" data-note="${i}" aria-label="Copy ${escapeHtml([n.text, n.sla].filter(Boolean).join(', '))}">${escapeHtml(n.sla ?? 'Copy')}</button>`).join('')}`;
+    this.beside = [...box.querySelectorAll('button')];
+    this.tellBeside();
+    for (const button of this.beside) button.addEventListener('click', () => void this.copyBeside(button));
+  }
+
+  /** The tip is the note itself, with what the choices at the top add to it. */
+  private tellBeside(): void { for (const button of this.beside) button.dataset.tip = this.textOf(button); }
+
+  private async copyBeside(button: HTMLElement): Promise<void> {
+    const note = this.textOf(button);
+    if (!await this.deps.copy(note)) return this.deps.onCopyFailed();
+    this.deps.onBeside?.();
+    this.countNote(button);
+    this.deps.onNoteCopied(note);
+  }
+
+  /** The notes are at the end of the window where the button is, so they are close to the pointer. */
+  private placeNotes(): void {
+    const middle = (r: DOMRect): number => r.top + r.height / 2;
+    const button = this.deps.shrinkTo(), area = this.overlay.getBoundingClientRect();
+    const isLow = middle(button) > middle(area);
+    for (const el of [this.root, this.overlay]) el.classList.toggle('at-top', !isLow);
+    this.x.style.setProperty('--at', `${button.left + button.width / 2 - area.left}px`);
+    const parts = [...this.list.querySelectorAll('.qn-extras, .qn-notes')];
+    if (isLow) this.list.append(...parts);
+    else this.list.prepend(...parts);
+    this.list.classList.toggle('notes-last', isLow);
+    this.root.scrollTop = isLow ? this.root.scrollHeight : 0;
+  }
 
   open(): void {
     clearTimeout(this.closeTimer);
     this.reset();
     this.state = 'open';
+    this.isResting = true;
     this.root.hidden = this.overlay.hidden = false;
+    this.placeNotes();
     this.deps.onOpen(true);
     this.showChoices();
     this.root.focus({ preventScroll: true });
@@ -267,6 +330,7 @@ export class QuickNotes {
     if (extra !== undefined) {
       this.choices[extra] = this.choices[extra] === choice || !isChoice(choice) ? '' : choice;
       this.showChoices();
+      this.tellBeside();
       this.deps.saveChoices(this.choices);
     } else if (note !== undefined || guide !== undefined) {
       void this.copyNote(button);
@@ -299,7 +363,7 @@ export class QuickNotes {
   private countNote({ dataset }: HTMLElement): void {
     const note = this.config.notes[Number(dataset.note)];
     const guide = this.guides[Number(dataset.guide)];
-    if (note) this.deps.count('note', note.id, 'copied');
+    if (note) this.deps.count('note', noteId(this.config, note), 'copied');
     else if (guide && !this.smsCopied.has(guide)) this.deps.count('diy', guide.sms, guide.ask ? 'sent' : 'educated');
   }
 

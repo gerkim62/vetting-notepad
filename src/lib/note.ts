@@ -156,10 +156,13 @@ function readAdvice(t: VettingType, text: string): string[] | null {
   const ids: string[] = [];
   let left = text;
   while (left) {
-    const hit = (t.diyActions || []).find(d => !ids.includes(d.id) && left.startsWith(d.adviceText || d.label));
+    // Notes copied before a rewording are read too. The longest wording that fits is the one that was meant.
+    const hit = (t.diyActions || []).filter(d => !ids.includes(d.id))
+      .flatMap(d => [d.adviceText || d.label, ...(d.was ?? [])].map(text => ({ id: d.id, text })))
+      .filter(x => left.startsWith(x.text)).sort((a, b) => b.text.length - a.text.length)[0];
     if (!hit) return null;
     ids.push(hit.id);
-    left = left.slice((hit.adviceText || hit.label).length);
+    left = left.slice(hit.text.length);
     if (left && !left.startsWith(' and ')) return null;
     left = left.replace(/^ and /, '');
   }

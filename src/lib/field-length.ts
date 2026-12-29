@@ -1,6 +1,7 @@
 import type { VettingField } from '../types/index.js';
+import { partsOf } from './pick.js';
 
-type LengthRule = Pick<VettingField, 'len' | 'lenAlt' | 'phone'>;
+type LengthRule = Pick<VettingField, 'len' | 'lenAlt' | 'phone' | 'kind'>;
 export type LengthState = 'none' | 'short' | 'ok' | 'over';
 
 /** Phone length by first characters: 07… = 10, 7… or 1… = 9, 254… = 12, +254… = 13 with the plus. */
@@ -27,6 +28,10 @@ export function expectedLength(it: LengthRule, value: string): number {
 export function lengthState(it: LengthRule, value: string): LengthState {
   const want = expectedLength(it, value);
   if (!want || !value) return 'none';
+  if (it.kind === 'txn') {
+    const lengths = partsOf(value).map(code => code.length);
+    return lengths.some(n => n > want) ? 'over' : lengths.length && lengths.every(n => n === want) ? 'ok' : 'short';
+  }
   if (value.length === want) return 'ok';
   return value.length > want ? 'over' : 'short';
 }

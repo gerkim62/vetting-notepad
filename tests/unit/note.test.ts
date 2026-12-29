@@ -112,6 +112,15 @@ describe('reading a new note back', () => {
     return read;
   };
 
+  it('reads self-service advice in the wording of now and of before', () => {
+    const start = types.find(t => t.id === 'startkey')!;
+    const [reset, manager] = start.diyActions!;
+    const text = note(start, { values: { sk_name: 'JANE DOE' }, diy: [reset!.id, manager!.id] });
+    expect(text).toContain('Educated on *334# M-PESA PIN reset and Educated');
+    const old = text.replace('PIN reset and', 'PIN reset via Secondary Number and');
+    for (const x of [text, old]) expect(parseVettingText(x, types, 'general').diy).toEqual([reset!.id, manager!.id]);
+  });
+
   it.each(types.map(t => [t.id, t] as const))('%s: every field, rule and mark', (_, t) => {
     const fields = items(t).filter(f => f.itemType !== 'policy');
     const values = Object.fromEntries(fields.map((f, i) => [f.id, f.itemType === 'action' ? 'Done' : `value ${i}`]));

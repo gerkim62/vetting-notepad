@@ -1,15 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import config from '../../src/safaricom-vetting-config.json';
-import { QuickNotes, noteEnding, readChoices, type Choices } from '../../src/lib/quick-notes.js';
+import { QuickNotes, noteEnding, noteId, readChoices, type Choices } from '../../src/lib/quick-notes.js';
 import { freshTemplate, updateTemplates } from '../../src/lib/sms-upgrade.js';
+import { upgradeTypes } from '../../src/lib/config-upgrade.js';
+import type { VettingType } from '../../src/types/index.js';
 
 const quick = config.quickNotes;
 const guides = quick.groups.flatMap(g => g.guides);
 const add = (diy: string, hakikisha: string) => noteEnding(quick, readChoices(quick, { diy, hakikisha }));
 
 describe('SMS endings', () => {
-  it('ends every SMS in "Thank you."', () => {
-    for (const s of config.quickSmsTemplates) {
+  it('ends every SMS in "Thank you.", unless that would make it two', () => {
+    const without = config.quickSmsTemplates.filter(s => !s.text.endsWith(' Thank you.'));
+    expect(without.map(s => s.id)).toEqual(['sms_pin_forgot_334']);
+    for (const s of without) expect([s.text.length <= 160, `${s.text} Thank you.`.length > 160]).toEqual([true, true]);
+    for (const s of config.quickSmsTemplates.filter(x => !without.includes(x))) {
       expect(s.text).toMatch(/[.!] Thank you\.$/);
       expect(s.text).not.toMatch(/Safaricom\. Thank you|choosing Safaricom/);
     }
@@ -46,13 +51,46 @@ describe('checked SMS texts', () => {
       expect(updateTemplates(mine, config.quickSmsTemplates)).toBe(false);
     }
   });
+  it('has one PIN reset text with both ways in one SMS, and drops the longer one it replaced', () => {
+    const now = config.quickSmsTemplates.find(s => s.id === 'sms_pin_forgot_334')!;
+    expect(now.text).toMatch(/Security Questions or Secondary Number in your name\.$/);
+    expect(now.text.length).toBeLessThanOrEqual(160);
+    const start = config.types.find(t => t.id === 'startkey')!;
+    expect(start.diyActions!.find(d => d.label === 'PIN Reset')!.smsId).toBe(now.id);
+    const old = { title: 'Old', ...now.replaces! };
+    const saved = [{ ...old }, { id: 'mine', title: 'Mine', text: old.text }];
+    expect(updateTemplates(saved, config.quickSmsTemplates)).toBe(true);
+    expect(saved.map(s => s.id)).toEqual(['mine']);
+    expect(updateTemplates([{ ...old, text: `Hi. ${old.text}` }], config.quickSmsTemplates)).toBe(false);
+  });
   it('does not save the earlier wordings', () => {
     for (const s of config.quickSmsTemplates) expect(Object.keys(freshTemplate(s))).not.toEqual(expect.arrayContaining(['was']));
+    expect(config.quickSmsTemplates.flatMap(s => Object.keys(freshTemplate(s)))).not.toContain('replaces');
   });
   it('says *456*9# nowhere but in the earlier wordings', () => {
     const now = JSON.stringify(config, (key, value) => (key === 'was' || key === 'titleWas' ? undefined : value));
     expect(now).not.toContain('*456*9#');
     expect(config.quickSmsTemplates.some(s => s.id === 'sms_hakikisha')).toBe(false);
+  });
+});
+
+describe('opting back in', () => {
+  const sms = (id: string) => config.quickSmsTemplates.find(s => s.id === id)!.text;
+  it('gives the steps of SAKA CALL-0004 and MSCK-0003, each in one SMS', () => {
+    expect(sms('sms_hakikisha_back_234')).toContain('*234# > 98 > M-PESA Information > Hakikisha > Opt Back');
+    expect(sms('sms_promo_back_456')).toContain('*456# > Stop > Marketing messages > Check Stopped Marketing Messages');
+  });
+  it('adds a button for each to saved types, once', () => {
+    const ids = ['diy_hakikisha_back', 'diy_promo_back_456'];
+    const saved = structuredClone(config.types) as unknown as VettingType[];
+    const has = () => saved.flatMap(t => t.diyActions ?? []).map(d => d.id).filter(id => ids.includes(id)).sort();
+    const drop = () => { for (const t of saved) if (t.diyActions) t.diyActions = t.diyActions.filter(d => !ids.includes(d.id)); };
+    drop();
+    upgradeTypes(saved, config.types as unknown as VettingType[], 27);
+    expect(has()).toEqual(ids);
+    drop();
+    upgradeTypes(saved, config.types as unknown as VettingType[], 28);
+    expect(has()).toEqual([]);
   });
 });
 
@@ -104,13 +142,13 @@ describe('Quick notes window', () => {
   });
 
   it('uses a real SMS for every guide', () => {
-    expect(guides).toHaveLength(12);
+    expect(guides).toHaveLength(14);
     for (const g of guides) expect(config.quickSmsTemplates.some(s => s.id === g.sms)).toBe(true);
   });
 
   it('shows the guides under their headings', () => {
     expect([...root.querySelectorAll('h3')].map(h => [h.textContent, h.nextElementSibling!.children.length]))
-      .toEqual([['M-PESA', 6], ['PUK and calls', 4], ['Fraud and promos', 2]]);
+      .toEqual([['M-PESA', 7], ['PUK and calls', 4], ['Fraud and promos', 3]]);
   });
 
   it('fits every guide in one SMS', () => {
@@ -214,10 +252,29 @@ describe('Quick notes window', () => {
     expect(root.classList.contains('closing')).toBe(false);
   });
 
+  it('has a cross at the end where the button is, in line with it', async () => {
+    const cross = overlay.querySelector<HTMLElement>('[aria-label="Close"]')!;
+    overlay.getBoundingClientRect = () => ({ top: 0, height: 700, left: 0, width: 280 }) as DOMRect;
+    for (const [top, isHigh] of [[600, false], [60, true]] as const) {
+      root.getBoundingClientRect = () => ({ top, height: 34, left: 240, width: 34 }) as DOMRect;
+      notes.open();
+      expect([root, overlay].map(e => e.classList.contains('at-top'))).toEqual([isHigh, isHigh]);
+      expect(cross.style.getPropertyValue('--at')).toBe('257px');
+      cross.click();
+      expect(notes.isOpen).toBe(false);
+    }
+  });
+
+  const moved = () => Object.defineProperty(new MouseEvent('mousemove', { bubbles: true }), 'movementX', { value: 2 });
+
   it('previews what a button copies', async () => {
     const preview = document.querySelector<HTMLElement>('.qn-preview')!;
     const over = (el: HTMLElement) => el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
     over(button('SR raised72h'));
+    await new Promise(r => setTimeout(r, 350));
+    // Nothing covers the notes until the pointer moves.
+    expect(preview.hidden).toBe(true);
+    button('SR raised72h').dispatchEvent(moved());
     expect(preview.hidden).toBe(true);
     await vi.waitFor(() => expect(preview.hidden).toBe(false));
     expect(preview.textContent).toBe('SR raised, 72h SLA. Educated on Hakikisha');
@@ -238,6 +295,7 @@ describe('Quick notes window', () => {
     globalThis.DOMRect ??= class { constructor(public left: number, public top: number, public width: number, public height: number) {} get right() { return this.left + this.width; } get bottom() { return this.top + this.height; } } as never;
     overlay.getBoundingClientRect = rect(0, 0, 283, 520);
     Object.defineProperties(preview, { offsetWidth: { value: 200 }, offsetHeight: { value: 50 } });
+    root.dispatchEvent(moved());
     const show = async (el: HTMLElement, left: number, top: number) => {
       el.getBoundingClientRect = rect(left, top, 40, 26);
       el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
@@ -246,6 +304,43 @@ describe('Quick notes window', () => {
     };
     expect(await show(noteOf('DIY Statement'), 120, 300)).toEqual(['40px', '241px', '100px', false, false]);
     expect(await show(smsOf('Send PUK'), 235, 40)).toEqual(['75px', '75px', '180px', true, true]);
+  });
+
+  it('has the note that is copied most beside the button, and says what it copies', async () => {
+    const box = document.createElement('div');
+    notes.showBeside(box);
+    const [short, long] = [...box.querySelectorAll<HTMLElement>('button')];
+    expect(box.textContent).toBe('Reversal initiated2h72h');
+    expect([short!.dataset.tip, long!.dataset.tip]).toEqual(['Reversal initiated, 2h SLA. DIY sent, educated on Hakikisha', 'Reversal initiated, 72h SLA. Educated on Hakikisha']);
+    await press(button('Sent'));
+    expect(short!.dataset.tip).toBe('Reversal initiated, 2h SLA. Educated on Hakikisha');
+    notes.setChoices(null);
+    ok = false;
+    await press(short!);
+    expect([counted, failed.mock.calls.length]).toEqual([[], 1]);
+    ok = true;
+    await press(short!);
+    await press(long!);
+    expect(copied).toEqual([short!.dataset.tip, long!.dataset.tip]);
+    expect(counted).toEqual(['note reversal_initiated_2h copied', 'note reversal_initiated_72h copied']);
+    expect(noteCopied).toHaveBeenCalledTimes(2);
+  });
+
+  it('counts notes that share an id apart, and the others by their id', () => {
+    expect(quick.notes.map(n => noteId(quick, n))).toEqual(['reversal_initiated_2h', 'reversal_initiated_72h', 'sr_raised_72h', 'sr_raised_168h',
+      'reversal_patient', 'reversal_await_call', 'report_police']);
+  });
+
+  it('puts the notes at the end where the button is', async () => {
+    const at = (top: number) => () => ({ top, height: 34, left: 0, width: 34 }) as DOMRect;
+    const parts = () => [...root.querySelector('.qn-list')!.children].map(e => e.className || e.tagName);
+    const guidesOnly = ['H3', 'qn-guides', 'H3', 'qn-guides', 'H3', 'qn-guides'];
+    overlay.getBoundingClientRect = () => ({ top: 0, height: 700, left: 0, width: 280 }) as DOMRect;
+    for (const [top, want] of [[600, [...guidesOnly, 'qn-extras', 'qn-notes']], [60, ['qn-extras', 'qn-notes', ...guidesOnly]], [600, [...guidesOnly, 'qn-extras', 'qn-notes']]] as const) {
+      root.getBoundingClientRect = at(top);
+      notes.open();
+      expect(parts()).toEqual(want);
+    }
   });
 
   it('counts a note once, and a guide once each time the window is open', async () => {
@@ -264,7 +359,7 @@ describe('Quick notes window', () => {
     await vi.waitFor(() => expect(root.hidden).toBe(true));
     notes.open();
     await press(button('SR raised72h'));
-    expect(counted).toEqual(['note sr_raised copied']);
+    expect(counted).toEqual(['note sr_raised_72h copied']);
     await vi.waitFor(() => expect(root.hidden).toBe(true));
     notes.open();
     await press(noteOf('456 Reversal'));

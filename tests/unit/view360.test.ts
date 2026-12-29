@@ -124,11 +124,32 @@ describe('automatic pass and fail', () => {
     expect([at('20000', '22000'), at('20000', '22100'), at('0', '5')]).toEqual(['passed', 'failed', 'failed']);
   });
 
-  it('reads airtime from the balances, and never fails an answer to it', () => {
+  const against = (key: string, actual: string, ...typed: string[]) => typed.map(t => verdict(key, t, { values: [actual], complete: true, available: true }, true));
+  it.each(['airtimeBalance', 'mpesaBalance'])('fails 1 or 5 when the balance is 0: %s', key => {
+    expect(against(key, '0.00', '0', '1', '5')).toEqual(['passed', 'failed', 'failed']);
+    expect(against(key, '0.40', '0', '0.40', '1', '5')).toEqual(['passed', 'passed', 'failed', 'failed']);
+  });
+  it('gives airtime the same margins as the M-PESA balance', () => {
+    expect(against('airtimeBalance', '60.40', '60', '70', '71', '50', '51')).toEqual(['passed', 'passed', 'failed', 'failed', 'passed']);
+    expect(against('airtimeBalance', '500', '550', '551')).toEqual(['passed', 'failed']);
+    expect(against('airtimeBalance', '5000', '5100', '5101')).toEqual(['passed', 'failed']);
+    expect(against('airtimeBalance', '20000', '22000', '22001')).toEqual(['passed', 'failed']);
+  });
+  it.each(['fulizaLimit', 'mshwariLimit', 'kcbLimit'])('wants the exact figure for %s', key => {
+    expect(against(key, '1500', '1500', '1,500', '1.5k', '1499', '1501', '1500.5')).toEqual(['passed', 'passed', 'passed', 'failed', 'failed', 'failed']);
+    expect(against(key, '1500.75', '1500', '1500.75', '1501')).toEqual(['passed', 'passed', 'failed']);
+    expect(against(key, '0', '0', '1')).toEqual(['passed', 'failed']);
+  });
+  it('leaves an answer without one clear amount to the agent', () => {
+    expect(against('airtimeBalance', '60', 'none', '50 or 60', '50-60')).toEqual([null, null, null]);
+    expect(against('mpesaBalance', '5000', '5k', '5 k', '2k')).toEqual(['passed', 'passed', 'failed']);
+  });
+
+  it('reads airtime from the balances', () => {
     expect(read().refs.airtimeBalance).toEqual({ values: ['60.40'], complete: true, available: true });
     expect(read({ loading: true }).refs.airtimeBalance).toBeUndefined();
     expect(read({ airtime: '0.00' }).refs.airtimeBalance!.values).toEqual(['0.00']);
-    expect([check('airtimeBalance', '60'), check('airtimeBalance', '75')]).toEqual(['passed', null]);
+    expect([check('airtimeBalance', '60'), check('airtimeBalance', '75')]).toEqual(['passed', 'failed']);
   });
 
   it.each([

@@ -33,11 +33,11 @@ afterEach(() => { vi.useRealTimers(); });
 
 describe('quick button', () => {
   it('starts right by the bottom right corner', () => {
-    expect(at()).toEqual([262, 422, 34]);
+    expect(at()).toEqual([257, 422, 34]);
   });
   it('snaps to the nearest side, and a drag is not a click', () => {
     dragTo(100, 200);
-    expect(at()[0]).toBe(4);
+    expect(at()[0]).toBe(9);
     expect(moved[0]).toMatchObject({ left: true, edge: false, corner: false });
     expect(clicks).toBe(0);
     fire(main, 'pointerdown', 20, 200, 1); fire(window, 'pointerup', 20, 200); fire(main, 'click', 20, 200);
@@ -59,9 +59,9 @@ describe('quick button', () => {
     dragTo(100, 200);
     vi.advanceTimersByTime(40);
     button.setPlace(moved[0]!);
-    expect(at()[0]).toBeGreaterThan(4);
+    expect(at()[0]).toBeGreaterThan(9);
     vi.advanceTimersByTime(300);
-    expect(at()[0]).toBe(4);
+    expect(at()[0]).toBe(9);
   });
   it('opens after resting on it, and not in passing', () => {
     fire(dock, 'pointerenter'); vi.advanceTimersByTime(40); fire(dock, 'pointerleave'); vi.advanceTimersByTime(500);
@@ -73,7 +73,7 @@ describe('quick button', () => {
   });
   it('reads a saved place, and ignores a broken one', () => {
     button.setPlace(readPlace({ left: true, y: 0, corner: false, edge: false }));
-    expect(at()).toEqual([4, 44, 34]);
+    expect(at()).toEqual([9, 44, 34]);
     for (const bad of [null, 5, {}, { y: 'x' }, { y: NaN }]) expect(readPlace(bad)).toEqual(START_PLACE);
     expect(readPlace({ y: 9 }).y).toBe(1);
   });

@@ -20,6 +20,8 @@ export interface Message {
   reason?: string;
   /** Among messages that stay, this one gives way to the others. */
   behind?: boolean;
+  /** The text is shown in full below its title, with the buttons under it. */
+  long?: boolean;
 }
 
 /** The message for a copied note: its first line. Of a declined one only the reason, which is what there is room for. */
@@ -162,7 +164,7 @@ export class MessageLine {
     if (message === was) return;
     this.shown = message;
     const text = el.querySelector('.msg-text');
-    if (message && message !== this.passing && text && was?.key === message.key && was?.tone === message.tone) {
+    if (message && message !== this.passing && text && was?.key === message.key && was?.tone === message.tone && was?.long === message.long) {
       // A message that stays only changes its words, so that its buttons keep the focus.
       text.textContent = message.text;
       return this.fit();
@@ -171,6 +173,7 @@ export class MessageLine {
     el.classList.toggle('on', message !== null);
     el.classList.toggle('titled', !!message?.title);
     el.classList.toggle('stays', message !== null && message !== this.passing);
+    el.classList.toggle('long', !!message?.long);
     el.dataset.tone = message?.tone ?? 'info';
     el.dataset.look = message?.look ?? '';
     el.replaceChildren(...(message ? this.parts(message) : []));
@@ -195,7 +198,7 @@ export class MessageLine {
       body.append(title);
     }
     const text = make('span', 'msg-text', message.text);
-    if (message.title) text.title = message.text;
+    if (message.title && !message.long) text.title = message.text;
     body.append(text);
     const close = button('msg-close', '', () => this.close());
     close.innerHTML = renderIcon('X', { size: 14, strokeWidth: 2.4 });

@@ -41,6 +41,9 @@ export function escapeHtml(str: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
+/** How many SMS a text is sent as. */
+export const smsCount = (text: string): number => (text.length <= 160 ? Number(text.length > 0) : Math.ceil(text.length / 153));
+
 /**
  * Escapes characters that have special meaning in regular expressions.
  */

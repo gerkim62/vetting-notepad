@@ -23,13 +23,14 @@ export const page = (o: { line?: string; status?: string } = {}) => `
 export const calling = (value = '', usable = true) => popup(`<p>Calling Number</p><p>Enter the calling number</p><form><input type="text" name="calling_number" value="${value}"></form>
   <button type="button">Cancel</button><button type="submit" ${usable ? '' : 'disabled'}>PROCEED</button>`);
 
-export const callerChecks = (failed: string[] = [], loading = false) => popup(`<p>Calling Number Pre-checks Results</p><p>The following is the results of the system validation checks</p>
+const keyComment = (says: string) => (says ? `<p>Key Comment:<span>${says}</span></p>` : '');
+export const callerChecks = (failed: string[] = [], loading = false, comment = '') => popup(`<p>Calling Number Pre-checks Results</p><p>The following is the results of the system validation checks</p>${keyComment(comment)}
   <div><img alt=""><div><h4>${failed.length ? 'Pre-checks Failed' : 'Pre-checks Successful'}</h4><p>The calling number ${failed.length ? 'cannot' : 'can'} perform SIM Swap.</p></div></div>
   <div>${CALLER_CHECKS.map(c => card(c, loading ? null : !failed.includes(c))).join('')}</div>
   <button type="button">Back</button><button type="submit">PROCEED</button>`);
 
-export const lineChecks = (failed: string[] = [], o: { title?: string } = {}) => popup(`<p>${o.title ?? 'SIM Swap Pre-checks Results'}</p><p></p>
-  <p>Checks passed:<span>${LINE_CHECKS.length - failed.length}/${LINE_CHECKS.length}(100%)</span></p><div id="recommend-component"><p>After successful swap, the customer can be able to make and receive calls immediately.</p></div>
+export const lineChecks = (failed: string[] = [], o: { title?: string; comment?: string } = {}) => popup(`<p>${o.title ?? 'SIM Swap Pre-checks Results'}</p><p></p>
+  <p>Checks passed:<span>${LINE_CHECKS.length - failed.length}/${LINE_CHECKS.length}(100%)</span></p>${keyComment(o.comment ?? '')}<div id="recommend-component"><p>After successful swap, the customer can be able to make and receive calls immediately.</p></div>
   <div>${LINE_CHECKS.map(c => card(c, !failed.includes(c))).join('')}</div>
   <button type="button">Back</button><button type="submit">PROCEED</button>`);
 
@@ -62,14 +63,28 @@ export interface Fake {
   clicks: string[];
   /** Milliseconds before the next screen. */
   delay: number;
+  /** What the real page shows for a moment while the next screen is on its way. */
+  between: { tile: string; checks: string } | null;
   callerFailed: string[];
   lineFailed: string[];
+  callerComment: string;
+  lineComment: string;
+  /** The tile opens a refusal instead of the first screen. */
+  whitelisted: boolean;
   afterSend: () => string;
   result: () => string;
   show(html: string): void;
   close(): void;
   readonly ticked: string[];
 }
+
+/** The real page shows other windows in between: old checks after the tile, and one without a title while it checks a number. */
+export const BETWEEN = { tile: lineChecks(['Line Is Active']), checks: popup('<div><svg></svg><span></span></div><p>MSISDN Pre-checks in progress...</p><p>This may take a short while.</p>') };
+export const techError = (retry = false) => popup(`<div id="status-component"><img alt=""><p><strong>Failed</strong></p>Sorry, we experienced a technical error. Please try again later.</div>
+  <div><button type="submit">Close</button>${retry ? '<button type="button">Retry Upload</button>' : ''}</div>`);
+
+export const WHITELISTED = popup(`<div id="status-component"><img alt=""><p><strong>Failed</strong></p>This number is in the SIM SWAP whitelist. Kindly advise the customer to visit a Safaricom Shop for assistance.</div>
+  <div><button type="submit">Close</button></div>`);
 
 /** A page that behaves like View 360: each click leads to the next screen after a moment, and the old one stays until then. */
 export function fakeView360(o: { line?: string; status?: string } = {}): Fake {
@@ -78,18 +93,19 @@ export function fakeView360(o: { line?: string; status?: string } = {}): Fake {
   let tab: Tab = 'FDNs', caller = '', ticked: string[] = [];
   const box = (sel: string) => pop.querySelector<HTMLInputElement>(sel)?.value ?? '';
   const fake: Fake = {
-    sends: [], clicks: [], delay: 100, callerFailed: [], lineFailed: [], afterSend: () => received(), result: () => result(),
+    sends: [], clicks: [], delay: 100, between: null, callerFailed: [], lineFailed: [], callerComment: '', lineComment: '', whitelisted: false, afterSend: () => received(), result: () => result(),
     show(html) { pop.innerHTML = html; }, close() { pop.innerHTML = ''; }, get ticked() { return ticked; }
   };
   const later = (html: () => string, button?: HTMLButtonElement) => {
     if (button) button.disabled = true;
+    if (button && fake.between && /Calling Number/.test(pop.textContent!)) fake.show(fake.between.checks);
     // A window that was closed in the meantime stays closed.
     setTimeout(() => { if (pop.childElementCount) fake.show(html()); }, fake.delay);
   };
   document.body.onclick = e => {
     const target = e.target as Element;
     if (target.closest('#ota')) fake.clicks.push('OTA');
-    if (target.closest('#tile')) { fake.clicks.push('tile'); fake.show(calling()); return; }
+    if (target.closest('#tile')) { fake.clicks.push('tile'); if (fake.whitelisted) fake.show(WHITELISTED); else if (fake.between) { fake.show(fake.between.tile); later(() => calling()); } else fake.show(calling()); return; }
     const button = target.closest<HTMLButtonElement>('#pop button, #pop [role="button"]');
     if (!button) return;
     const name = button.textContent!.trim();
@@ -99,14 +115,15 @@ export function fakeView360(o: { line?: string; status?: string } = {}): Fake {
       ticked = button.querySelector('[data-testid="CancelIcon"]') ? ticked.filter(t => t !== row) : [...ticked, row];
       fake.show(answers(tab, ticked));
     } else if (button.getAttribute('role') === 'button') { tab = name as Tab; fake.show(answers(tab, ticked)); }
+    else if (name === 'Retry Upload') fake.show(form());
     else if (/^(Cancel|Close)$/.test(name) || button.ariaLabel === 'close') fake.close();
     else if (/^Proceed$/i.test(name)) {
-      if (box('[name="calling_number"]')) { caller = box('[name="calling_number"]'); later(() => callerChecks(fake.callerFailed), button); }
+      if (box('[name="calling_number"]')) { caller = box('[name="calling_number"]'); later(() => callerChecks(fake.callerFailed, false, fake.callerComment), button); }
       else if (pop.querySelector('[name="imsiSerial"]')) {
         fake.sends.push({ serial: box('[name="imsiSerial"]'), comments: box('[name="comments"]'), caller });
         later(fake.afterSend, button);
       } else if (pop.querySelector('#status-component')) later(fake.result, button);
-      else if (pop.textContent!.includes('Calling Number Pre-checks')) later(() => lineChecks(fake.lineFailed), button);
+      else if (pop.textContent!.includes('Calling Number Pre-checks')) later(() => lineChecks(fake.lineFailed, { comment: fake.lineComment }), button);
       else if (pop.textContent!.includes('Checks passed')) { ticked = []; tab = 'FDNs'; fake.show(answers()); }
       else if (pop.textContent!.includes('Secondary Vetting')) fake.show(form());
     }

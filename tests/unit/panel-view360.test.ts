@@ -1102,163 +1102,46 @@ describe('the Copy button', () => {
   });
 });
 
-describe('saved contacts in place of the questions', () => {
-  const el = (id: string) => document.getElementById(id) as HTMLInputElement;
-  const texts = (css: string) => [...document.querySelectorAll('#ctList ' + css)].map(b => b.textContent);
+describe('Paybill boxes and the next caller', () => {
+  const box = (field: string) => document.querySelector<HTMLInputElement>(`#ct-${field}`)!;
+  const type = (field: string, value: string) => { box(field).focus(); box(field).value = value; box(field).dispatchEvent(new Event('input', { bubbles: true })); };
   const settle = () => new Promise(r => setTimeout(r, 25));
-  const type = (id: string, value: string) => { el(id).value = value; el(id).dispatchEvent(new Event('input', { bubbles: true })); };
-  const press = (id: string, key: string) => el(id).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
-  const pick = (name: string) => [...document.querySelectorAll<HTMLElement>('#ctList button')].find(b => (b.querySelector('b') ?? b).textContent === (name === 'New' ? 'New contact' : name))!.click();
-  const go = async () => { el('ctDock').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await settle(); };
-  const pasteBtn2 = async (id: string, text: string) => { setClipboard(text, t => copied.push(t)); document.querySelector<HTMLElement>(`[data-paste="${id}"]`)!.click(); await settle(); };
-  const saved = async () => (await chrome.storage.local.get('vpad.contacts') as Record<string, Record<string, { contacts: { name: string; phone: string; uses: number }[] }>>)['vpad.contacts']!.paybill_reversal!.contacts;
-  const add = async (name: string, phone: string, code: string) => { pick('New'); type('ctName', name); type('ctPhone', phone); type('ctCode', code); await go(); };
-  let copied: string[] = [];
+  const chips = () => [...document.querySelectorAll<HTMLElement>('#contactsView .ct-chip')].map(c => c.dataset.value);
   beforeEach(async () => {
-    copied = [];
-    setClipboard('', t => copied.push(t));
-    if (document.body.classList.contains('contacts-mode')) openType('SIM Swap');
-    openType('Paybill Reversal');
+    setClipboard('', () => {});
+    if (!document.body.classList.contains('contacts-mode')) openType('Paybill Reversal');
     await settle();
   });
   afterAll(() => openType('SIM Swap'));
 
-  it('starts empty, and saves and copies in one go', async () => {
-    expect([texts('b'), texts('button'), el('contactsView').hidden]).toEqual([['No contacts yet'], ['New contact'], false]);
-    expect(texts('small')[0]!.replace('\u2060', '')).toBe('Save an organization’s name and phone. Then paste a customer’s M-PESA code to copy their reversal SMS.');
-    pick('New');
-    expect(el('ctDock').hidden).toBe(false);
-    el('ctClose').click();
-    expect(el('ctDock').hidden).toBe(true);
-    await add('KPLC', '0700 000 001', 'tln4ab12cd');
-    expect(copied).toEqual(['Jambo, kindly contact KPLC on 0700000001 for reversal request of transaction TLN4AB12CD. Thank you.']);
-    expect([el('ctGoText').textContent, el('ctTitle').textContent, el('ctNumber').textContent, texts('.ct-rows b')]).toEqual(['Copied', 'KPLC', '0700000001', ['KPLC', 'New contact']]);
-    expect(await saved()).toMatchObject([{ name: 'KPLC', phone: '0700000001', uses: 1 }]);
-  });
-
-  it('opens a contact with a click, and closes it with a second click or Escape', () => {
-    pick('KPLC');
-    expect([el('ctDock').hidden, document.activeElement!.id, document.querySelector('#ctList .sel b')!.textContent]).toEqual([false, 'ctCode', 'KPLC']);
-    pick('KPLC');
-    expect(el('ctDock').hidden).toBe(true);
-    pick('New');
-    pick('New');
-    expect(el('ctDock').hidden).toBe(true);
-    pick('KPLC');
-    el('ctClose').click();
-    expect(el('ctDock').hidden).toBe(true);
-    pick('KPLC');
-    press('ctCode', 'Escape');
-    expect([el('ctDock').hidden, document.activeElement!.id]).toEqual([true, 'ctSearch']);
-  });
-
-  it('takes only the code out of a pasted SMS, and puts nothing in when it does not fit', async () => {
-    pick('KPLC');
-    await pasteBtn2('ctCode', 'TLN9XY34ZQ Confirmed. Ksh500.00 sent to SOME ORG for account 12');
-    expect(el('ctCode').value).toBe('TLN9XY34ZQ');
-    await pasteBtn2('ctCode', 'no code in here');
-    expect([el('ctCode').value, message()]).toEqual(['TLN9XY34ZQ', 'No M-PESA code in what you copied']);
-    pick('New');
-    await pasteBtn2('ctPhone', 'hello');
-    expect([el('ctPhone').value, message()]).toEqual(['', 'Not a phone number']);
-    await pasteBtn2('ctPhone', '0700 000 002');
-    expect([el('ctPhone').value, document.activeElement!.id]).toEqual(['0700000002', 'ctName']);
-  });
-
-  it('keeps a code that was not copied when switching, and drops one that was', async () => {
-    await add('NCBA', '0700000002', 'TLN4AB12CE');
-    pick('KPLC');
-    expect(el('ctCode').value).toBe('');
-    type('ctCode', 'TLN4AB12CF');
-    pick('NCBA');
-    expect(el('ctCode').value).toBe('TLN4AB12CF');
-    await go();
-    expect(copied.at(-1)).toContain('NCBA on 0700000002 for reversal request of transaction TLN4AB12CF');
-  });
-
-  it('asks before it replaces a saved number', async () => {
-    await add('kplc', '0711111111', 'TLN4AB12CG');
-    expect([copied, message()]).toEqual([[], 'Saved with 0700000001']);
-    expect((await saved()).find(c => c.name === 'KPLC')!.phone).toBe('0700000001');
-    act('Replace');
-    await settle();
-    expect(copied[0]).toContain('KPLC on 0711111111');
-    expect((await saved()).map(c => [c.name, c.phone])).toEqual([['KPLC', '0711111111'], ['NCBA', '0700000002']]);
-  });
-
-  it('edits, and removes with Undo', async () => {
-    pick('NCBA');
-    el('ctEdit').click();
-    type('ctPhone', '0700000003');
-    await go();
-    expect([el('ctNumber').textContent, message()]).toEqual(['0700000003', 'Saved']);
-    el('ctEdit').click();
-    type('ctName', 'KPLC');
-    await go();
-    expect([message(), (await saved()).length]).toEqual(['KPLC is already saved', 2]);
-    el('ctRemove').click();
-    await settle();
-    expect([texts('.ct-rows b'), message()]).toEqual([['KPLC', 'New contact'], 'NCBA removed']);
-    act('Undo');
-    await settle();
-    expect(texts('.ct-rows b')).toEqual(['KPLC', 'NCBA', 'New contact']);
-  });
-
-  it('searches with the keyboard, and offers to add what is not there', () => {
-    type('ctSearch', '0700 000 003');
-    expect(texts('.ct-rows b')).toEqual(['NCBA']);
-    press('ctSearch', 'Enter');
-    expect(el('ctTitle').textContent).toBe('NCBA');
-    type('ctSearch', 'Zuku');
-    expect(texts('b')).toEqual(['Add Zuku']);
-    press('ctSearch', 'Enter');
-    expect([el('ctTitle').textContent, el('ctName').value, document.activeElement!.id]).toEqual(['New contact', 'Zuku', 'ctPhone']);
-  });
-
-  it('empties the code for a new customer, but never the contacts', async () => {
-    pick('KPLC');
-    type('ctCode', 'TLN4AB12CH');
+  it('are emptied for a new customer, but not before a warning when the SMS was not copied', async () => {
+    type('codes', 'TLN4AB12CH');
+    type('org', 'Umeme Tokens');
     call('711111111');
     expect(message()).toBe('Last Paybill Reversal not copied');
     post(V360_LINK, snap());
     await settle();
-    expect([el('ctCode').value, el('ctDock').hidden, (await saved()).length]).toEqual(['', true, 2]);
+    expect([chips(), box('org').value]).toEqual([[], '']);
   });
 
-  it('counts a copied reversal as copied when the next customer calls', async () => {
+  it('count as copied once the SMS was copied', async () => {
     call('711111111');
-    pick('KPLC');
-    type('ctCode', 'TLN4AB12CM');
-    await go();
+    type('codes', 'TLN4AB12CM');
+    type('org', 'Umeme Tokens');
+    type('phones', '0700000001');
+    document.getElementById('btnCopy')!.click();
     await settle();
     call('722222222');
     expect(message()).toBe('Cleared for the new caller');
   });
 
-  it('takes the code out of an old note of this type', async () => {
-    openType('SIM Swap');
-    setClipboard('Paybill Reversal: Passed vetting.\nVetting: Passed\nCalling Number: 0712345678\nTransaction ID: TLN4AB12CJ\nAmount Paid: 500');
-    (document.activeElement as HTMLElement).blur();
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', code: 'KeyV', ctrlKey: true, shiftKey: true, bubbles: true }));
+  it('do not hold the next caller up for a saved organization that was only looked at', async () => {
+    type('org', 'Umeme Tokens');
+    type('phones', '0700000001');
+    document.querySelector<HTMLElement>('[data-save]')!.click();
     await settle();
-    expect(document.body.classList.contains('contacts-mode')).toBe(true);
-    pick('KPLC');
-    expect(el('ctCode').value).toBe('TLN4AB12CJ');
-  });
-
-  it('never says Copied when it was not', async () => {
-    pick('KPLC');
-    type('ctCode', 'TLN4AB12CK');
-    const uses = (await saved())[0]!.uses;
-    document.execCommand = () => false;
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => { throw new Error('no'); } } });
-    await go();
-    expect([el('ctGoText').textContent, message(), (await saved())[0]!.uses]).toEqual(['Copy Text', 'Could not copy. Try again.', uses]);
-  });
-
-  it('brings the questions and the footer back in other types', () => {
-    openType('SIM Swap');
-    expect([document.body.classList.contains('contacts-mode'), el('contactsView').hidden, !!input('sw_name')]).toEqual([false, true, true]);
+    call('733333333');
+    expect(message()).not.toContain('not copied');
   });
 });
 

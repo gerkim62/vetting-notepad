@@ -116,10 +116,10 @@ describe('how a vet went', () => {
     await copy();
     expect(only('field')).toEqual({
       'field/swap.sw_storo/typed': 1, 'field/swap.sw_storo/early': 1, 'field/swap.sw_idnum/typed': 1, 'field/swap.sw_idnum/changed': 1,
-      'field/swap.sw_idnum/early': 1, 'field/swap.sw_name/pasted': 1
+      'field/swap.sw_idnum/early': 1, 'field/swap.sw_idnum/late': 1, 'field/swap.sw_name/pasted': 1, 'field/swap.sw_name/late': 1, 'field/swap.sw_msisdn/blank': 1
     });
     expect({ ...only('trace'), ...only('effort'), ...only('time'), ...only('ui') }).toEqual({
-      'trace/swap/vets': 1, 'effort/typed1to2/vets': 1, 'time/swap/under1': 1, 'ui/2/vets': 1
+      'trace/swap/vets': 1, 'trace/swap/clickVets': 1, 'effort/typed1to2/vets': 1, 'time/swap/under1': 1, 'ui/3/vets': 1
     });
     expect(Object.values(only('end'))).toEqual([1]);
     expect(JSON.stringify(store[KEY])).not.toMatch(/JANE|0123456|500/);
@@ -131,7 +131,7 @@ describe('how a vet went', () => {
     await copy();
     expect(counts()['trace/swap/recopied']).toBeUndefined();
     for (const name of ['JANE ANN DOE', 'JANE LEE DOE']) { answer('sw_name', name); await copy(); }
-    expect(only('trace')).toEqual({ 'trace/swap/vets': 1, 'trace/swap/recopied': 1 });
+    expect(only('trace')).toEqual({ 'trace/swap/vets': 1, 'trace/swap/clickVets': 1, 'trace/swap/recopied': 1 });
     expect(only('effort')).toEqual({ 'effort/typed1to2/vets': 1, 'effort/typed1to2/recopied': 1 });
     expect(only('next')).toEqual({ 'next/swap/edit': 1 });
   });
@@ -140,17 +140,41 @@ describe('how a vet went', () => {
     answer('sw_name', 'JANE DOE');
     click('btnClear');
     await settle();
-    expect(only('trace')).toEqual({ 'trace/swap/cleared': 1 });
+    expect({ ...only('trace'), ...only('before') }).toEqual({ 'trace/swap/cleared': 1, 'before/swap/other': 1 });
     undo();
     await settle();
-    expect(only('trace')).toEqual({});
+    expect({ ...only('trace'), ...only('before') }).toEqual({});
     expect(only('undo')).toEqual({ 'undo/clear/used': 1 });
     await copy();
-    expect(only('field')).toEqual({ 'field/swap.sw_name/typed': 1 });
+    expect(only('field')).toEqual({ 'field/swap.sw_name/typed': 1, 'field/swap.sw_msisdn/blank': 1 });
     click('btnClear');
     await settle();
-    expect(only('trace')).toEqual({ 'trace/swap/vets': 1 });
+    expect(only('trace')).toEqual({ 'trace/swap/vets': 1, 'trace/swap/clickVets': 1 });
     expect(only('next')).toEqual({ 'next/swap/clear': 1 });
+  });
+
+  it('says what came last before a form was cleared without copying', async () => {
+    answer('sw_name', 'JANE DOE');
+    document.querySelector<HTMLElement>('#quickNow button')!.click();
+    await settle();
+    expect(copied).toEqual(['Reversal initiated, 2h SLA. DIY sent, educated on Hakikisha']);
+    expect(counts()).toMatchObject({ 'note/reversal_initiated_2h/copied': 1, 'feature/beside/used': 1 });
+    click('btnClear');
+    await settle();
+    expect(only('before')).toEqual({ 'before/swap/note': 1 });
+    answer('sw_name', 'ANN DOE');
+    click('btnClear');
+    await settle();
+    expect(only('before')).toEqual({ 'before/swap/note': 1, 'before/swap/other': 1 });
+  });
+
+  it('tells an answer that View 360 failed from one that the agent failed', async () => {
+    send();
+    answer('sw_yob', '1901');
+    document.querySelector<HTMLElement>('[data-status-btn][data-id="sw_name"]')!.click();
+    await copy();
+    expect(only('field')).toMatchObject({ 'field/swap.sw_yob/failed': 1, 'field/swap.sw_yob/failed360': 1, 'field/swap.sw_name/failed': 1 });
+    expect(only('field')).not.toHaveProperty(['field/swap.sw_name/failed360']);
   });
 
   const from360 = (m: object) => { listener(m, { id: 'me', url: 'https://www.view360.safaricom.co.ke/account-overview', tab: { id: 7 } }, () => {}); };

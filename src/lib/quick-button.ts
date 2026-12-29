@@ -34,6 +34,10 @@ const DRAG_AFTER_PX = 6;
 /** Between the button and the sides or bars, and the same to the middle of the button. */
 const GAP = 4;
 const NEAREST = 17 + GAP;
+/** Around the button when it is open. */
+const RIM = GAP - 1;
+/** From a side to the middle of the button at rest: open, it ends level with the Copy button, 6px from the side. */
+const AT_SIDE = 17 + RIM + 6;
 
 const clamp = (v: number, min: number, max: number): number => Math.max(min, Math.min(max, v));
 
@@ -119,8 +123,8 @@ export class QuickButton {
       const w = this.isOpen ? 38 : 20;
       return { l: s.left ? 0 : b.width - w, t: cy - 20, w, h: 40, g: 0, o };
     }
-    const cx = s.cx === undefined ? (s.left ? NEAREST : b.width - NEAREST) : clamp(s.cx, NEAREST, b.width - NEAREST);
-    return { l: cx - 17, t: cy - 17, w: 34, h: 34, g: GAP - 1, o };
+    const cx = s.cx === undefined ? (s.left ? AT_SIDE : b.width - AT_SIDE) : clamp(s.cx, NEAREST, b.width - NEAREST);
+    return { l: cx - 17, t: cy - 17, w: 34, h: 34, g: RIM, o };
   }
 
   private rest(): Spot {

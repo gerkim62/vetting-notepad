@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import config from '../../src/safaricom-vetting-config.json';
+import { V360_CALLER } from '../../src/lib/caller.js';
 import { V360_SWAP_PAGE, readSwapPage, type SwapCommand, type SwapPage } from '../../src/lib/swap-page.js';
-import { CALLER, LINE, SERIAL, answers, callerChecks, calling, form, lineChecks, page } from './swap-screens.js';
+import { CALLER, LINE, SERIAL, answers, callerChecks, calling, form, lineChecks, page, received, result } from './swap-screens.js';
 
 /** The notepad itself, with a View 360 that shows whatever the test says. */
 type Listener = (m: unknown, s: { id?: string; url?: string; tab?: { id: number } }, r: (x: unknown) => void) => void;
@@ -30,6 +31,9 @@ const type = (id: string, value: string) => { input(id).value = value; input(id)
 const button = () => el('#btnSwap');
 const message = () => [...document.querySelectorAll('#msgLine.on .msg-title, #msgLine.on .msg-text')].map(e => e.textContent).filter(Boolean).join(' ');
 const actions = () => [...document.querySelectorAll<HTMLElement>('#msgLine .msg-act')];
+const card = () => el('#commentCard');
+/** It takes no clicks at first. */
+const cardReady = () => new Promise(r => setTimeout(r, 420));
 const chip = (id: string) => el(`.item-row[data-id="${id}"] .chip360`);
 const declineLabel = () => el('#btnDecline').textContent!.trim();
 const settle = () => new Promise(r => setTimeout(r, 30));
@@ -67,6 +71,150 @@ beforeEach(async () => {
   for (const [id, value] of Object.entries(DETAILS)) type(id, value);
 });
 
+describe('a new caller after a swap', () => {
+  let call = 0;
+  const calls = (number: string) => { listener({ type: V360_CALLER, number, call: `c${++call}` }, { id: 'me', url: 'https://www.view360.safaricom.co.ke/home', tab: { id: 7 } }, vi.fn()); };
+  /** View 360 left the customer of the last test. */
+  beforeEach(async () => {
+    screen = '';
+    listener({ type: V360_SWAP_PAGE, page: { ...read(), line: '' } }, { id: 'me', url: 'https://www.view360.safaricom.co.ke/home', tab: { id: 7 } }, vi.fn());
+    await new Promise(r => setTimeout(r, 1300));
+    for (const id of Object.keys(DETAILS)) type(id, '');
+    open('');
+  });
+  /** The form is filled in and sent in View 360, which then says `end`. */
+  const send = async (end = result()) => {
+    calls(CALLER);
+    for (const [id, value] of Object.entries(DETAILS)) type(id, value);
+    let comments = '', serial = '';
+    react = c => { if (c.do === 'fill') { comments = c.comments; serial = c.serial; } };
+    open(form());
+    button().click();
+    await settle();
+    expect(comments).toContain('Name: Jane Doe');
+    const box = document.createElement('div');
+    box.innerHTML = form();
+    box.querySelector('input')!.setAttribute('value', serial);
+    open(box.innerHTML);
+    await settle();
+    open(received());
+    await settle();
+    if (end) open(end);
+    await settle();
+  };
+  it('clears the form without a copy, and still offers Home', async () => {
+    await send();
+    expect([button().textContent, el('#swapDone').textContent, el('#swapDone').hidden]).toEqual(['Home', 'Swapped', false]);
+    calls('799999999');
+    expect([message(), actions().map(a => a.textContent), input('sw_name').value]).toEqual(['Cleared for the new caller', ['Undo'], '']);
+    expect([copied, el('#swapDone').hidden, button().textContent]).toEqual(['', true, 'Home']);
+    await new Promise(r => setTimeout(r, 620));
+    button().click();
+    await settle();
+    expect(sent.at(-1)).toMatchObject({ do: 'home', line: LINE });
+  });
+  it('clears it once the swap is done, when the next call came first', async () => {
+    await send('');
+    calls('799999999');
+    expect([message(), input('sw_name').value]).toEqual(['Last SIM Swap not copied', DETAILS.sw_name]);
+    open(result());
+    await settle();
+    expect([message(), input('sw_name').value]).toEqual(['Cleared for the new caller', '']);
+    actions().at(-1)!.click();
+    expect(input('sw_name').value).toBe(DETAILS.sw_name);
+  });
+  it('keeps a note that was changed after the swap', async () => {
+    await send();
+    type('sw_name', 'Janet Doe');
+    calls('799999999');
+    expect([message(), input('sw_name').value]).toEqual(['Recopy last SIM Swap', 'Janet Doe']);
+  });
+  it('keeps a form that was not swapped', async () => {
+    await send(result('SIM Swap request failed', 'Failed'));
+    calls('799999999');
+    expect(input('sw_name').value).toBe(DETAILS.sw_name);
+  });
+});
+
+describe('a Key Comment', () => {
+  const show = async (number: string) => {
+    open(calling());
+    open(callerChecks([], false, `KYC response: Updated successfully for ${number}***490`));
+    button().click();
+    await settle();
+  };
+  /** Only the first half second ignores a click. */
+  const stop = async () => {
+    await new Promise(r => setTimeout(r, 520));
+    button().click();
+    expect(button().textContent).toBe('Swap');
+  };
+  const routine = () => [...document.querySelectorAll('#routineList .routine-row')];
+
+  it('has a card of its own, and one that was silenced still shows without being asked about', async () => {
+    await show('123456');
+    expect([card().hidden, el('#commentWho').textContent, el('#commentText').textContent, message()])
+      .toEqual([false, `Calling Number · 0${CALLER}`.replace(/(\d{4})(\d{3})(\d{3})$/, '$1 $2 $3'), 'KYC response: Updated successfully for 123456***490', '']);
+    el('#commentQuiet').click();
+    // A click that was on its way when the card came does not answer it.
+    el('#commentGo').click();
+    expect(card().hidden).toBe(false);
+    await cardReady();
+    el('#commentGo').click();
+    await settle();
+    expect([card().hidden, message(), chip('sw_callno').textContent]).toEqual([true, '', 'Comment']);
+    await stop();
+    open('');
+    el('#btnClear').click();
+    await settle();
+    for (const [id, value] of Object.entries(DETAILS)) type(id, value);
+    await show('99');
+    expect([button().textContent, card().hidden, message()]).toEqual(['Stop', true, 'Key Comment · Calling Number KYC response: Updated successfully for 99***490']);
+    expect([chip('sw_callno').textContent, chip('sw_callno').dataset.tip]).toEqual(['Comment', expect.stringMatching(/^Key Comment: KYC response: Updated successfully for 99\*\*\*490\nView 360: all \d+ checks passed$/)]);
+    el('#menuItemSettings').click();
+    expect([el('#routineBox').hidden, routine().map(r => r.textContent)]).toEqual([false, ['KYC response: Updated successfully for …']]);
+    routine()[0]!.querySelector('button')!.click();
+    expect([el('#routineBox').hidden, routine()]).toEqual([true, []]);
+    el('#btnBackSettings').click();
+    await stop();
+  });
+});
+
+describe('Decline on a Key Comment', () => {
+  const tiles = () => [...document.querySelectorAll<HTMLElement>('#declinePanel [data-reason]')];
+  const decline = async () => {
+    open(callerChecks([], false, 'Irregular calls to China visit RC'));
+    button().click();
+    await settle();
+    await cardReady();
+    // The clock stands still while the reasons open, however busy the computer is.
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(performance.now());
+    el('#commentDecline').click();
+    await settle();
+    expect(card().hidden).toBe(true);
+    return clock;
+  };
+  it('opens the reasons, and the one that is picked is copied', async () => {
+    const clock = await decline();
+    expect([el('#declineScrim').hidden, button().textContent, sent.some(c => c.do === 'proceed')]).toEqual([false, 'Swap', false]);
+    const pick = () => tiles().find(t => t.textContent === 'Fraud Location')!.click();
+    // The second half of a double click picks nothing.
+    pick();
+    clock.mockRestore();
+    await new Promise(r => setTimeout(r, 420));
+    expect([el('#declineScrim').hidden, copied]).toEqual([false, '']);
+    pick();
+    await new Promise(r => setTimeout(r, 400));
+    expect([el('#declineScrim').hidden, copied.split('\n')[0]]).toEqual([true, expect.stringContaining('Swap: Declined')]);
+  });
+  it('leaves Swap ready when no reason is picked', async () => {
+    (await decline()).mockRestore();
+    el('#btnDecline').click();
+    await new Promise(r => setTimeout(r, 400));
+    expect([el('#declineScrim').hidden, button().textContent, button().classList.contains('go'), copied]).toEqual([true, 'Swap', true, '']);
+  });
+});
+
 describe('the Swap button', () => {
   it('is there for SIM Swap only', () => {
     expect([button().hidden, button().textContent, button().classList.contains('go')]).toEqual([false, 'Swap', true]);
@@ -77,7 +225,7 @@ describe('the Swap button', () => {
   });
 
   it.each([['sw_callno', '071', 'finish the calling number'], ['sw_msisdn', '071234567', 'finish the line to swap'], ['sw_name', '', 'finish the full names'],
-    ['sw_idnum', '', 'finish the ID number'], ['sw_yob', '19', 'finish the year of birth'], ['sw_simex', '89254021', 'SIMEX has 8 of 20 digits'],
+    ['sw_idnum', '', 'finish the ID number'], ['sw_yob', '19', 'finish the year of birth'],
     ['sw_msisdn', '0722222222', 'line isn’t the one in 360']])('says why it is grey: %s', async (id, value, why) => {
     type(id, value);
     expect([button().getAttribute('aria-disabled'), message()]).toEqual(['true', '']);
@@ -87,36 +235,34 @@ describe('the Swap button', () => {
     expect([button().getAttribute('aria-disabled'), message()]).toEqual(['false', '']);
   });
 
-  it('counts the digits while they are typed, and stays closed once closed', () => {
-    type('sw_simex', '89254021');
-    button().click();
-    type('sw_simex', '892540210');
-    expect(message()).toBe('Your turn SIMEX has 9 of 20 digits');
-    el('#msgLine .msg-close').click();
-    type('sw_simex', '8925402100');
-    expect(message()).toBe('');
-    button().click();
-    expect(message()).toBe('Your turn SIMEX has 10 of 20 digits');
-  });
-
   it('does not start with a detail that failed', () => {
     el('[data-status-btn][data-id="sw_name"]').click();
     button().click();
     expect([message(), sent]).toEqual(['Your turn full names didn’t pass', []]);
   });
 
-  it('fills in the form with the note, and follows what is typed', async () => {
-    react = c => { if (c.do === 'open') open(form()); };
+  it('starts without the serial number, and fills in the form as it is typed', async () => {
+    open(form());
+    type('sw_simex', '');
+    expect(button().getAttribute('aria-disabled')).toBe('false');
     button().click();
     await settle();
+    expect([button().textContent, button().getAttribute('aria-disabled'), message()]).toEqual(['Send swap', 'true', 'Your turn type the SIMEX serial']);
+    type('sw_simex', '892540210');
+    expect(message()).toBe('Your turn SIMEX has 9 of 20 digits');
+    // Once closed it stays closed, until the button is clicked.
+    el('#msgLine .msg-close').click();
+    type('sw_simex', '8925402100');
+    expect(message()).toBe('');
+    button().click();
+    expect(message()).toBe('Your turn SIMEX has 10 of 20 digits');
     const fills = () => sent.flatMap(c => (c.do === 'fill' ? [c] : []));
-    expect(fills()[0]).toMatchObject({ line: LINE, step: 'form', serial: SERIAL });
-    expect(fills()[0]!.comments).toContain(SERIAL);
-    const next = '89254021000000000002';
-    type('sw_simex', next);
-    await settle();
-    expect(fills().at(-1)!.serial).toBe(next);
-    expect(fills().at(-1)!.comments).toContain(next);
+    for (const serial of [SERIAL, '89254021000000000002']) {
+      type('sw_simex', serial);
+      await settle();
+      expect(fills().at(-1)).toMatchObject({ line: LINE, step: 'form', serial });
+      expect(fills().at(-1)!.comments).toContain(serial);
+    }
     expect(sent.map(c => c.do)).not.toContain('send');
   });
 });
@@ -153,6 +299,16 @@ describe('what View 360 said', () => {
     await settle();
     expect([declineLabel(), chip('sw_callno').textContent]).toEqual(['Idle', 'Idle']);
     expect(copied).toMatch(/Declined/);
+  });
+
+  it('tells an inactive line that can be resumed from one that is pooled', async () => {
+    open(lineChecks(['Line Is Active']));
+    expect([message(), actions().map(a => a.textContent), declineLabel(), copied]).toEqual(['Check IN DATA', ['Pooled'], 'Decline', '']);
+    expect(chip('sw_msisdn').dataset.tip).toMatch(/Expired: vet, resume \(Life Cycle Resume\), then swap\n.*\n.*fraud: don’t resume/);
+    actions()[0]!.click();
+    await settle();
+    expect([declineLabel(), chip('sw_msisdn').textContent]).toEqual(['Pooled', 'Pooled']);
+    expect(copied).toMatch(/Declined, line to swap pooled, visit RC/);
   });
 
   it('forgets it with Clear', async () => {

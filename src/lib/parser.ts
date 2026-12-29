@@ -4,6 +4,7 @@
  */
 
 import { VettingType, VettingField } from '../types/index.js';
+import { readMpesaSms } from './mpesa-sms.js';
 import { labelMain, noteLabel, noteName, policyNote, readAutoText } from './note.js';
 
 export interface ParsedVettingResult {
@@ -400,14 +401,38 @@ export interface ParsedMpesaResult {
   type?: string;
 }
 
+/** The transactions with the details of the first one, which is what most fields ask for. */
+export function resultOf(transactions: MpesaTxnItem[]): ParsedMpesaResult {
+  const first = transactions[0];
+  return {
+    transactions,
+    txn1: first?.formattedCompact || '',
+    txn2: transactions[1]?.formattedCompact || '',
+    tid: first?.tid,
+    receiptNumber: first?.tid,
+    amount: first?.amount,
+    dateTime: first?.dateTime,
+    completionTime: first?.dateTime,
+    recipient: first?.otherParty,
+    recipientNumber: first?.recipientNumber,
+    recipientName: first?.recipientName,
+    orgName: first?.recipientName,
+    otherParty: first?.otherParty,
+    type: first?.type
+  };
+}
+
 /**
  * Parses raw copied M-PESA transaction extracts into structured details.
- * Supports both multiline extracts and single-line/tabular statement rows.
+ * Reads the customer's own M-PESA messages, and supports both multiline extracts and single-line/tabular statement rows.
  */
 export function parseMpesaTxnText(rawText: string | null | undefined): ParsedMpesaResult | null {
   if (!rawText || typeof rawText !== 'string') return null;
   const text = rawText.trim();
   if (!text) return null;
+
+  const messages = readMpesaSms(text);
+  if (messages.length > 0) return resultOf(messages);
 
   const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
   if (lines.length === 0) return null;
@@ -458,25 +483,7 @@ export function parseMpesaTxnText(rawText: string | null | undefined): ParsedMpe
     }
   }
 
-  if (tabularTransactions.length > 0) {
-    const firstTxn = tabularTransactions[0];
-    return {
-      transactions: tabularTransactions,
-      txn1: tabularTransactions[0]?.formattedCompact || '',
-      txn2: tabularTransactions[1]?.formattedCompact || '',
-      tid: firstTxn?.tid,
-      receiptNumber: firstTxn?.tid,
-      amount: firstTxn?.amount,
-      dateTime: firstTxn?.dateTime,
-      completionTime: firstTxn?.dateTime,
-      recipient: firstTxn?.otherParty,
-      recipientNumber: firstTxn?.recipientNumber,
-      recipientName: firstTxn?.recipientName,
-      orgName: firstTxn?.recipientName,
-      otherParty: firstTxn?.otherParty,
-      type: firstTxn?.type
-    };
-  }
+  if (tabularTransactions.length > 0) return resultOf(tabularTransactions);
 
   // 2. Multiline statement extract parsing
   const tidRegex = /^(?:(?:receipt\s*(?:no\.?|id)?|txn\s*(?:id|no\.?)?|transaction\s*id)[:\s-]*)?([A-Z0-9]{10})$/i;
@@ -584,28 +591,7 @@ export function parseMpesaTxnText(rawText: string | null | undefined): ParsedMpe
     });
   }
 
-  const txn1 = transactions[0]?.formattedCompact || '';
-  const txn2 = transactions[1]?.formattedCompact || '';
-  const firstTxn = transactions[0];
-
-  return {
-    msisdn: headerPhone || undefined,
-    customerName: headerName || undefined,
-    transactions,
-    txn1,
-    txn2,
-    tid: firstTxn?.tid,
-    receiptNumber: firstTxn?.tid,
-    amount: firstTxn?.amount,
-    dateTime: firstTxn?.dateTime,
-    completionTime: firstTxn?.dateTime,
-    recipient: firstTxn?.otherParty,
-    recipientNumber: firstTxn?.recipientNumber,
-    recipientName: firstTxn?.recipientName,
-    orgName: firstTxn?.recipientName,
-    otherParty: firstTxn?.otherParty,
-    type: firstTxn?.type
-  };
+  return { msisdn: headerPhone || undefined, customerName: headerName || undefined, ...resultOf(transactions) };
 }
 
 /**

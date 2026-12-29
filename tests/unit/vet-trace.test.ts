@@ -22,7 +22,7 @@ describe('tracing a vet', () => {
     expect(t.finish('key', form(['a'])).counts).toContainEqual({ group: 'time', id: 'key', action: 'under1' });
   });
   it('gives no time to a form that it did not see', () => {
-    expect(said(new VetTrace(), [], ['a'])).toEqual(['trace/swap/vets', 'effort/typed0/vets', 'field/swap.a/failed']);
+    expect(said(new VetTrace(), [], ['a'])).toEqual(['trace/swap/vets', 'trace/swap/clickVets', 'trace/swap/clicks', 'effort/typed0/vets', 'field/swap.a/failed']);
   });
   it('counts a change only after the field was finished', () => {
     const t = new VetTrace();
@@ -38,6 +38,28 @@ describe('tracing a vet', () => {
     t.touch('swap', 'b', 'pasted'); t.touch('swap', 'a', 'typed');
     expect(said(t, ['a', 'b', 'c', 'd']).filter(x => x.endsWith('early'))).toEqual(['field/swap.b/early']);
     expect(said(t, ['b', 'c', 'd']).filter(x => x.endsWith('early'))).toEqual([]);
+  });
+  it('tells which field was put off, and who failed an answer', () => {
+    const t = new VetTrace();
+    for (const id of ['c', 'a', 'd', 'b']) t.touch('swap', id, id === 'b' ? 'used360' : 'typed');
+    const counts = t.finish('swap', { ...form(['a', 'b', 'c', 'd'], ['c', 'd']), failedBy360: new Set(['d']) }).counts.map(c => `${c.id}/${c.action}`);
+    expect(counts.filter(x => x.endsWith('late'))).toEqual(['swap.a/late', 'swap.b/late']);
+    expect(counts.filter(x => /failed/.test(x))).toEqual(['swap.c/failed', 'swap.d/failed', 'swap.d/failed360']);
+    expect(counts).toContain('swap.b/used360');
+  });
+  it('adds up the clicks of a type until it is cleared, without starting its time', () => {
+    const t = new VetTrace();
+    const clicks = (id: string) => t.finish(id, form([])).counts.find(c => c.action === 'clicks')!.n;
+    for (const id of ['swap', 'swap', 'key']) t.click(id);
+    expect(said(t, [])).not.toContain('time/swap/under1');
+    const undo = t.remember();
+    t.click('swap');
+    t.drop('swap');
+    expect([clicks('swap'), clicks('key')]).toEqual([0, 1]);
+    undo();
+    expect(clicks('swap')).toBe(2);
+    t.reset();
+    expect(clicks('key')).toBe(0);
   });
   it('comes back with Undo, for everything or for one field', () => {
     const t = new VetTrace();

@@ -1,7 +1,7 @@
 import type { Count } from './stats.js';
 
 /** How the value of a field first arrived. */
-export type How = 'from360' | 'pasted' | 'typed' | 'said' | 'fromnote' | 'carried';
+export type How = 'from360' | 'pasted' | 'typed' | 'said' | 'used360' | 'fromnote' | 'carried';
 interface FieldTrace { how: How; isSettled: boolean; isChanged: boolean }
 interface FormTrace { start: number; fields: Map<string, FieldTrace> }
 
@@ -11,10 +11,12 @@ export interface CopiedForm {
   shown: string[];
   filled: Set<string>;
   failed: Set<string>;
+  /** Those of them that View 360 failed, not the agent. */
+  failedBy360?: Set<string>;
 }
 
 const MINUTE = 60_000;
-const BY_HAND: readonly How[] = ['pasted', 'typed', 'said'];
+const BY_HAND: readonly How[] = ['pasted', 'typed', 'said', 'used360'];
 
 export const timeBand = (ms: number): string => {
   const minutes = ms / MINUTE;
@@ -32,6 +34,8 @@ const effortOf = (typed: number): string => (typed === 0 ? 'typed0' : typed < 3 
 export class VetTrace {
   /** By type. The fields of a form are in the order in which they were first answered. */
   private forms = new Map<string, FormTrace>();
+  /** The agent's clicks in each type. They do not start its time. */
+  private clicks = new Map<string, number>();
 
   constructor(private readonly now: () => number = () => Date.now()) {}
 
@@ -41,6 +45,8 @@ export class VetTrace {
     this.forms.set(typeId, form);
     return form;
   }
+
+  click(typeId: string): void { this.clicks.set(typeId, (this.clicks.get(typeId) ?? 0) + 1); }
 
   /** Something other than the agent's own input filled a field. What the agent gave before stays theirs. */
   fill(typeId: string, fieldId: string, how: How): void {
@@ -75,15 +81,25 @@ export class VetTrace {
 
   /** Returns a function that makes everything as it is now again. */
   remember(): () => void {
-    const old = structuredClone(this.forms);
-    return () => { this.forms = structuredClone(old); };
+    const forms = structuredClone(this.forms);
+    const clicks = new Map(this.clicks);
+    return () => {
+      this.forms = structuredClone(forms);
+      this.clicks = new Map(clicks);
+    };
   }
 
-  drop(typeId: string): void { this.forms.delete(typeId); }
-  reset(): void { this.forms.clear(); }
+  drop(typeId: string): void {
+    this.forms.delete(typeId);
+    this.clicks.delete(typeId);
+  }
+  reset(): void {
+    this.forms.clear();
+    this.clicks.clear();
+  }
 
   /** The counts of a form that is copied for the first time, and the id its effort is counted under. */
-  finish(typeId: string, { shown, filled, failed }: CopiedForm): { counts: Count[]; effort: string } {
+  finish(typeId: string, { shown, filled, failed, failedBy360 }: CopiedForm): { counts: Count[]; effort: string } {
     const form = this.forms.get(typeId);
     const answered = [...(form?.fields ?? [])].filter(([id]) => filled.has(id));
     const byHand = answered.filter(([, f]) => BY_HAND.includes(f.how)).map(([id]) => id);
@@ -91,6 +107,8 @@ export class VetTrace {
     const ofField = (fieldId: string, action: string): Count => ({ group: 'field', id: `${typeId}.${fieldId}`, action });
     const counts: Count[] = [
       { group: 'trace', id: typeId, action: 'vets' },
+      { group: 'trace', id: typeId, action: 'clickVets' },
+      { group: 'trace', id: typeId, action: 'clicks', n: this.clicks.get(typeId) ?? 0 },
       { group: 'effort', id: effort, action: 'vets' }
     ];
     if (form) counts.push({ group: 'time', id: typeId, action: timeBand(this.now() - form.start) });
@@ -101,8 +119,13 @@ export class VetTrace {
     for (const [i, id] of byHand.entries()) {
       const place = shown.indexOf(id);
       if (byHand.slice(i + 1).some(later => shown.indexOf(later) < place)) counts.push(ofField(id, 'early'));
+      if (byHand.slice(0, i).some(sooner => shown.indexOf(sooner) > place)) counts.push(ofField(id, 'late'));
     }
-    for (const id of shown) if (failed.has(id)) counts.push(ofField(id, 'failed'));
+    for (const id of shown) {
+      if (!failed.has(id)) continue;
+      counts.push(ofField(id, 'failed'));
+      if (failedBy360?.has(id)) counts.push(ofField(id, 'failed360'));
+    }
     return { counts, effort };
   }
 }

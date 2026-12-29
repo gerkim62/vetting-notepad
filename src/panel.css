@@ -295,18 +295,26 @@ input, select, textarea { font: inherit; color: inherit; border: 0; background: 
 .top-nav #btnMenu:is(:hover, :active) { background: var(--tile); color: var(--text-main); }
 .top-nav #btnMenu:focus-visible { outline: 2px solid var(--saf-emerald); outline-offset: 1px; }
 
-.type-title { flex: none; margin: 0; padding: 3px 6px 5px; color: var(--text-main); font-size: 13px; font-weight: 600; line-height: 1.3; }
-.title-row { display: flex; align-items: center; justify-content: space-between; flex: none; padding: 5px 10px 3px 0; }
+.type-title { flex: none; margin: 0; padding: 4px 6px; color: var(--text-main); font-size: 13px; font-weight: 600; line-height: 1.3; }
+/* Ends where the menu button and Copy end. */
+.title-row { display: flex; align-items: center; justify-content: space-between; flex: none; padding: 5px 6px 3px 0; }
 .title-row .type-title { flex: 1; min-width: 0; }
-.btn-action.btn-swap { flex: none; height: 24px; color: var(--text-muted); transition: none; }
+.btn-action.btn-swap { flex: none; height: 24px; color: var(--text-muted); }
 .btn-action.btn-swap[hidden] { display: none; }
+/* Swapped and Home are one bar, as the buttons at the bottom are: Home lies over the end of it. */
+.swap-done { display: flex; flex: none; align-items: center; gap: 5px; box-sizing: border-box; height: 24px; margin-right: -12px; padding: 0 21px 0 10px; border-radius: 12px 0 0 12px; font-size: 12px; font-weight: 600; line-height: 1; }
+.swap-done[hidden] { display: none; }
+.swap-done, .btn-action.btn-swap.done, .btn-action.btn-swap.done:hover { background: var(--saf-emerald-soft); color: var(--saf-emerald); cursor: default; }
+.swap-done + .btn-swap { position: relative; }
 .btn-action.btn-swap.go { background: var(--saf-emerald); color: var(--saf-emerald-ink); }
 .btn-action.btn-swap.go:hover { background: var(--saf-emerald-hover); }
 .btn-action.btn-swap.stop:hover { background: var(--color-danger-soft); }
 .btn-action.btn-swap.stop { background: var(--color-danger-soft); color: var(--color-danger); }
 
 /* What View 360 said about a field: a tick when it is fine, one word when it is not. */
-.chip360 { display: inline-flex; align-items: center; gap: 2px; flex: none; height: 13px; padding: 0 4px; border-radius: 7px; font-size: 8.5px; font-weight: 700; line-height: 1; letter-spacing: 0.2px; cursor: default; color: var(--saf-emerald); background: color-mix(in srgb, var(--saf-emerald) 13%, transparent); }
+.chip360 { display: inline-flex; align-items: center; gap: 2px; flex: none; box-sizing: border-box; height: 13px; padding: 1.5px 4px 0; border-radius: 7px; font-size: 10px; font-weight: 700; line-height: 1; letter-spacing: 0.2px; cursor: default; color: var(--saf-emerald); background: color-mix(in srgb, var(--saf-emerald) 13%, transparent); }
+/* Letters sit a little high in their line, so they are moved down and the icon stays in the middle. */
+.chip360 svg { margin-top: -1.5px; }
 .chip360.warn { color: var(--color-warn); background: color-mix(in srgb, var(--color-warn) 16%, transparent); }
 .chip360.bad { color: var(--color-danger); background: var(--color-danger-soft); }
 .chip360.load { color: var(--text-muted); background: var(--bg-hover); }
@@ -590,7 +598,7 @@ input, select, textarea { font: inherit; color: inherit; border: 0; background: 
   margin: 8px 0 3px;
   padding: 0;
   color: var(--text-dim);
-  font-size: 9.5px;
+  font-size: 10px;
   line-height: 1.4;
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -614,7 +622,7 @@ input, select, textarea { font: inherit; color: inherit; border: 0; background: 
 /* Fills in the grey value. Its place is kept, so nothing moves when it shows. */
 .said-btn {
   height: 16px;
-  padding: 0 7px;
+  padding: 1.5px 7px 0;
   border: 1px solid var(--saf-emerald);
   border-radius: 5px;
   background: var(--bg-panel);
@@ -770,7 +778,7 @@ input, select, textarea { font: inherit; color: inherit; border: 0; background: 
   gap: 3px;
   height: 18px;
   padding: 0 6px;
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 600;
   border-radius: 3px;
   border: 1px solid var(--border-line);
@@ -834,17 +842,19 @@ input, select, textarea { font: inherit; color: inherit; border: 0; background: 
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  height: 18px;
-  padding: 0 6px;
-  font-size: 9px;
+  position: relative;
+  height: 20px;
+  padding: 0 9px;
+  font-size: 10.5px;
   font-weight: 600;
-  border-radius: 3px;
+  border-radius: 4px;
   border: 1px solid var(--border-line);
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
   flex-shrink: 0;
 }
+.item-row.action-row .btn-action-done::after { content: ''; position: absolute; inset: -3px -7px; }
 .item-row.action-row .btn-action-done:hover {
   border-color: var(--saf-emerald, #10b981);
   color: var(--saf-emerald, #10b981);
@@ -889,7 +899,7 @@ input, select, textarea { font: inherit; color: inherit; border: 0; background: 
 .material-field.growing { animation: field-grow 0.12s cubic-bezier(0.4, 0, 0.2, 1); }
 .material-field.growing .mat-label { animation: label-rise 0.12s cubic-bezier(0.4, 0, 0.2, 1); }
 @keyframes field-grow { from { height: 22px; } }
-@keyframes label-rise { from { bottom: 3px; transform: none; } }
+@keyframes label-rise { from { bottom: 4px; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
   .material-field, .mat-label, .mat-underline-rest, .mat-underline-continuous { transition: none; }
   .material-field.growing, .material-field.growing .mat-label { animation: none; }
@@ -906,7 +916,8 @@ input, select, textarea { font: inherit; color: inherit; border: 0; background: 
 .mat-label {
   position: absolute;
   left: 0;
-  bottom: 3px;
+  /* Level with the buttons at the end of the row. */
+  bottom: 4px;
   font-size: 11.5px;
   color: var(--text-muted);
   pointer-events: none;
@@ -924,7 +935,7 @@ input, select, textarea { font: inherit; color: inherit; border: 0; background: 
 .material-field.is-focused .mat-label,
 .material-field.has-value .mat-label {
   bottom: 18px;
-  transform: scale(0.82);
+  transform: scale(0.88);
 }
 
 /* When expanded with a character counter, keep room for the counter at the top right */
@@ -999,6 +1010,9 @@ input, select, textarea { font: inherit; color: inherit; border: 0; background: 
   opacity: 0.85;
   flex-shrink: 0;
 }
+.mat-info-btn::after { content: ''; position: absolute; inset: -4px -6px; }
+/* Above a filled box, it must not take the clicks meant for the text. */
+.material-field:is(.expanded, .is-focused, .has-value) .mat-info-btn::after { inset: -5px -6px -1px; }
 .mat-info-btn:hover,
 .mat-info-btn.active {
   color: var(--saf-emerald);
@@ -1041,7 +1055,7 @@ input, select, textarea { font: inherit; color: inherit; border: 0; background: 
   flex: 1;
 }
 .saka-popover .pop-article {
-  font-size: 8.5px;
+  font-size: 10px;
   font-family: ui-monospace, Menlo, Consolas, monospace;
   font-weight: 700;
   padding: 1px 4px;
@@ -1052,7 +1066,7 @@ input, select, textarea { font: inherit; color: inherit; border: 0; background: 
   white-space: nowrap;
 }
 .saka-popover .pop-title {
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -1101,14 +1115,18 @@ input, select, textarea { font: inherit; color: inherit; border: 0; background: 
 /* Field Top Meta Container */
 .field-top-meta {
   position: absolute;
-  top: 1px;
+  top: 2px;
   right: 0;
   display: flex;
   align-items: center;
   gap: 5px;
+  /* One height whatever is in it, so that chips and counters stand level with the label on every row. */
+  height: 13px;
   z-index: 4;
   pointer-events: auto;
 }
+/* An empty part would still take the gap beside it, and push the others off the right edge. */
+.field-top-meta > :empty { display: none; }
 
 /* Counter */
 .field-counter {
@@ -1118,7 +1136,7 @@ input, select, textarea { font: inherit; color: inherit; border: 0; background: 
   position: relative;
   right: auto;
   top: auto;
-  font-size: 9px;
+  font-size: 10px;
   font-family: ui-monospace, Menlo, Consolas, monospace;
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
@@ -1153,6 +1171,11 @@ input, select, textarea { font: inherit; color: inherit; border: 0; background: 
 .mat-input.has-len {
   letter-spacing: 4px;
 }
+/* Several codes have a plain line under them. */
+.mat-input.has-len.many { letter-spacing: 0; }
+.mat-input.many ~ .mat-underline-wrap .mat-underline-track { flex: 1; }
+.mat-input.many ~ .mat-underline-wrap .mat-underline-rest { display: none; }
+.mat-input.many ~ .mat-underline-wrap .slot { flex: 1; margin: 0; border-radius: 0; }
 
 /* Multiline auto-expanding textarea */
 textarea.mat-input.vfield-textarea {
@@ -1164,6 +1187,14 @@ textarea.mat-input.vfield-textarea {
   overflow-y: hidden;
   box-sizing: border-box;
 }
+
+/* It grows with its text, below a label that stays at the top. */
+.material-field:has(> textarea) { height: auto; min-height: 22px; }
+.material-field:is(.expanded, .is-focused, .has-value):has(> textarea) { height: auto; min-height: 33px; padding-top: 12px; }
+.material-field > textarea { flex: none; }
+.material-field:is(.expanded, .is-focused, .has-value):has(> textarea) .mat-label { top: 1px; bottom: auto; transform-origin: left top; }
+/* Two or three lines are shown whole, so there is nothing to drag. */
+textarea.vfield-textarea:is([data-max-lines="2"], [data-max-lines="3"]) { resize: none !important; }
 
 textarea.mat-input.vfield-textarea::-webkit-resizer {
   background-color: transparent;
@@ -1519,7 +1550,7 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
 .decline-tiles button {
   grid-column: span 2;
   min-height: 38px;
-  padding: 2px 4px;
+  padding: 3.5px 4px 2px;
   border: 0;
   background: var(--bg-hover);
   color: var(--text-main);
@@ -1591,7 +1622,7 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
 @keyframes msg-in { from { opacity: 0; transform: translateY(8px); } }
 @media (prefers-reduced-motion: reduce) { .msg-line { animation: none; } }
 /* The scrollbar has its own room, so nothing moves between a long and a short form. */
-#mainForm { margin-bottom: var(--message, 0); scrollbar-gutter: stable; }
+#mainForm { margin-bottom: calc(var(--message, 0px) + var(--ask, 0px)); scrollbar-gutter: stable; }
 .msg-body { flex: 1; min-width: 0; line-height: 1.4; overflow-wrap: anywhere; }
 .msg-line button { flex: none; height: 24px; border-radius: 6px; }
 .msg-line button:hover { background: var(--border-line); }
@@ -1628,6 +1659,49 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
 .msg-line[data-tone="advice"] .msg-title { color: var(--text-main); font-weight: 600; }
 .msg-line[data-tone="advice"] .msg-text { color: var(--text-muted); }
 .msg-text:empty { display: none; }
+/* Something to read in full. */
+.msg-line.long { padding-top: 8px; padding-bottom: 10px; }
+.long .msg-body { display: block; max-height: 104px; overflow-y: auto; text-wrap: wrap; }
+.msg-line.long .msg-title { margin-bottom: 1px; color: var(--color-warn); }
+.long .msg-text { display: block; overflow: visible; white-space: pre-line; font-weight: 400; }
+.msg-line.long[data-tone="warn"] .msg-text { color: var(--text-main); }
+.long .msg-close { align-self: flex-start; }
+/* A Key Comment that the swap waits at. It takes the place of the buttons, so that only one thing is asked. The form above stays in use. */
+.ask-card { position: absolute; left: 0; right: 0; bottom: 0; z-index: 79; padding: 0 8px 8px; font-size: 13px; background: var(--bg-panel); animation: ask-in 0.2s cubic-bezier(0.2, 0.8, 0.3, 1); }
+.ask-card[hidden] { display: none; }
+.ask-card::before { content: ""; position: absolute; inset: -20px 0 auto; height: 20px; pointer-events: none; background: linear-gradient(transparent, var(--bg-panel)); }
+@keyframes ask-in { from { opacity: 0; transform: translateY(18px); } }
+@media (prefers-reduced-motion: reduce) { .ask-card { animation: none; } }
+.commenting .quick-dock, .commenting .footer-bar { visibility: hidden; }
+.ask-box { position: relative; padding: 16px; border-radius: 22px; background: var(--bg-panel); box-shadow: 0 10px 34px rgba(15, 23, 42, 0.2), 0 0 0 1px var(--border-line); }
+.ask-box header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.ask-box header i { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%; color: var(--color-warn); background: color-mix(in srgb, var(--color-warn) 14%, transparent); }
+.ask-box header b { display: block; font-size: 14px; font-weight: 500; line-height: 1.3; }
+.ask-box header span { color: var(--text-muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.ask-box p { max-height: min(137px, 30vh); margin-bottom: 6px; overflow-y: auto; line-height: 1.5; overflow-wrap: anywhere; text-wrap: pretty; }
+.ask-box p.more { mask-image: linear-gradient(#000 calc(100% - 26px), #0003); }
+.ask-box label { display: flex; align-items: center; gap: 9px; margin: 0 -8px 12px; padding: 7px 8px; border-radius: 9px; font-size: 12.5px; cursor: pointer; transition: background-color 0.12s; }
+.ask-box label:hover { background: var(--bg-hover); }
+.ask-box label input { appearance: none; flex: none; display: grid; place-items: center; width: 18px; height: 18px; border: 1.5px solid var(--text-dim); border-radius: 5px; background: var(--bg-panel); cursor: pointer; }
+.ask-box label:hover input { border-color: var(--saf-emerald); }
+.ask-box label input::after { content: ""; width: 9px; height: 5px; margin-top: -2px; border: solid var(--saf-emerald-ink); border-width: 0 0 2px 2px; rotate: -45deg; opacity: 0; }
+.ask-box label input:checked { border-color: var(--saf-emerald); background: var(--saf-emerald); }
+.ask-box label input:checked::after { opacity: 1; }
+.ask-pair { display: grid; grid-template-columns: 1fr 1.28fr; gap: 6px; }
+.ask-pair button { display: flex; align-items: center; justify-content: center; gap: 6px; height: 38px; border-radius: 19px; font-weight: 500; background: var(--bg-hover); box-shadow: inset 0 0 0 1px var(--border-line); }
+.ask-pair button:hover { background: var(--tile); }
+#commentDecline svg { color: var(--color-danger); }
+#commentGo svg { color: var(--saf-emerald); }
+.ask-box :is(button, input):focus-visible { outline: 2px solid var(--saf-emerald); outline-offset: 2px; }
+[data-theme="dark"] .ask-box { background: var(--bg-panel-alt); box-shadow: 0 10px 34px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--border-line); }
+@media (prefers-color-scheme: dark) { [data-theme="auto"] .ask-box { background: var(--bg-panel-alt); box-shadow: 0 10px 34px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--border-line); } }
+/* Key Comments that Swap no longer stops at. */
+.routine-list { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.routine-row { display: flex; align-items: flex-start; gap: 4px; padding: 5px 4px 5px 8px; font-size: 10.5px; line-height: 1.35; color: var(--text-main); background: var(--bg-panel-alt); border: 1px solid var(--border-line); border-radius: var(--radius-sm); }
+.routine-row span { flex: 1; min-width: 0; padding: 2px 0; overflow-wrap: anywhere; }
+.routine-row button { flex: none; display: grid; place-items: center; width: 22px; height: 18px; border-radius: 5px; color: var(--text-muted); }
+.routine-row button:hover { color: var(--text-main); background: var(--border-line); }
+#routineBox p { margin: 8px 0 0; font-size: 10.5px; color: var(--text-muted); }
 .tile-tip .pop-content > div + div { margin-top: 3px; }
 
 /* ==========================================================================
@@ -1665,7 +1739,7 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
 .view-header .ibtn:hover { background: var(--tile); }
 .view-header .ibtn.primary { margin-left: auto; }
 #btnShowShortcuts .menu-kbd { align-self: center; }
-.view-title { font-weight: 600; font-size: 13px; }
+.view-title { padding-top: 1.5px; font-weight: 600; font-size: 13px; }
 
 .section-head {
   font-size: 10.5px;
@@ -1675,12 +1749,12 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
   color: var(--text-muted);
   margin: 10px 0 5px;
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
 }
 .setting-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .chip {
-  padding: 5px 9px;
+  padding: 6px 9px 4px;
   border-radius: 15px;
   border: 0;
   background: var(--bg-hover);
@@ -1730,7 +1804,7 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
 
 .edit-row {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) 34px 20px 20px 20px;
+  grid-template-columns: 26px minmax(0, 1fr) 34px 20px 20px 20px;
   gap: 3px;
   align-items: center;
 }
@@ -1739,6 +1813,8 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
   border-bottom: 1px solid var(--border-line);
   font-size: 11.5px;
 }
+/* One height, so that the lines under both boxes meet. */
+.edit-row :is(input.el-label, input.el-len) { box-sizing: border-box; height: 23px; }
 .edit-row input.el-label:focus { border-color: var(--saf-emerald); }
 .edit-row input.el-len {
   padding: 2px 2px;
@@ -1746,9 +1822,9 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
   font-size: 11px;
   text-align: center;
 }
-.arrows-col { display: flex; flex-direction: column; gap: 1px; }
-.arr-btn { font-size: 8.5px; padding: 0; line-height: 1; color: var(--text-muted); }
-.arr-btn:hover { color: var(--saf-emerald); }
+.arrows-col { display: flex; flex-direction: column; }
+.arr-btn { height: 12px; padding: 0; border-radius: 4px; font-size: 10px; line-height: 12px; color: var(--text-muted); }
+.arr-btn:hover:not(:disabled) { background: var(--saf-emerald-soft); color: var(--saf-emerald); }
 
 .btn-toggle-drawer {
   position: relative;
@@ -1824,7 +1900,7 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
   margin-bottom: 0;
 }
 .drawer-label {
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 600;
   color: var(--text-muted);
   text-transform: uppercase;
@@ -1864,7 +1940,7 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 9.5px;
+  font-size: 10px;
   color: var(--text-muted);
   cursor: pointer;
   user-select: none;
@@ -1945,7 +2021,8 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
   padding: 0;
   border-radius: var(--rad);
   cursor: pointer;
-  transition: none;
+  /* Colours only: the rest is moved by the numbers above. */
+  transition: color 0.12s, background-color 0.12s;
 }
 .quick-main {
   inset: 0;
@@ -1976,6 +2053,38 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
 .quick-dock.open :is(.quick-pad, .quick-book) { pointer-events: auto; }
 :is(.quick-pad, .quick-book):hover { color: var(--text-main); }
 .quick-book[aria-pressed="true"] { color: var(--saf-emerald); }
+/* The note that is copied most, on the button's own row. */
+.quick-now {
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 34px;
+  margin: -17px 0 0;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--border-line);
+  border-radius: 17px;
+  background: var(--bg-panel);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  white-space: nowrap;
+  opacity: var(--o);
+  transform: translateX(calc(var(--g) * 1px + 4px)) scale(calc(0.9 + 0.1 * var(--o)));
+  transform-origin: 0 50%;
+  pointer-events: none;
+}
+/* Holds the pointer on its way across the gap. */
+.quick-now::before { content: ''; position: absolute; inset: 0 100% 0 auto; width: 9px; }
+.at-right .quick-now { left: auto; right: 100%; transform: translateX(calc(var(--g) * -1px - 4px)) scale(calc(0.9 + 0.1 * var(--o))); transform-origin: 100% 50%; }
+.at-right .quick-now::before { inset: 0 auto 0 100%; }
+.quick-now[hidden] { display: none; }
+.quick-dock.open .quick-now { pointer-events: auto; }
+.quick-dock:has(:is(.quick-pad, .quick-book):is(:hover, :focus-visible)) .quick-now { opacity: 0; pointer-events: none; }
+.quick-now span { margin-right: 4px; color: var(--text-muted); font-size: 11.5px; font-weight: 500; }
+.quick-now button { position: static; height: 26px; padding: 0 9px; border: 0; border-radius: 13px; background: none; color: var(--saf-emerald); font: 600 11.5px/1 inherit; font-family: inherit; }
+.quick-now button:hover { background: var(--saf-emerald); color: var(--saf-emerald-ink); }
+.quick-now button:focus-visible { outline: 2px solid var(--saf-emerald); outline-offset: -2px; }
 .quick-dock.at-edge { --rad: 0 8px 8px 0; --pill: 0 8px 8px 0; }
 .quick-dock.at-edge.at-right { --rad: 8px 0 0 8px; --pill: 8px 0 0 8px; }
 .quick-dock.at-corner { --rad: 0 8px 0 0; --pill: 0 8px 0 0; }
@@ -1991,21 +2100,41 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
 [data-theme="light"] .qn-overlay { background: rgba(15, 23, 42, 0.18); }
 .qn {
   position: absolute;
-  inset: auto 6px 6px;
+  /* The bar at the end where the button is stays free, for the cross and for a click outside. */
+  inset: auto 6px 42px;
   z-index: 90;
-  max-height: calc(100% - 12px);
+  max-height: calc(100% - 48px);
   overflow-y: auto;
   padding: 8px 6px 6px;
-  /* At the bottom as round as the buttons, so that it covers them. */
-  border-radius: 18px 18px 15px 15px;
+  border-radius: 16px;
   outline: 0;
   background: var(--bg-panel);
   color: var(--text-main);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--text-main) 9%, transparent), 0 14px 30px rgba(0, 0, 0, 0.33);
   scrollbar-width: none;
 }
+.qn.at-top { inset: 42px 6px auto; }
+.qn-x {
+  position: absolute;
+  bottom: 4px;
+  left: clamp(6px, calc(var(--at, 100%) - 17px), calc(100% - 40px));
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--bg-panel);
+  color: var(--text-main);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text-main) 14%, transparent), 0 4px 12px rgba(0, 0, 0, 0.3);
+  cursor: pointer;
+}
+.at-top .qn-x { top: 4px; bottom: auto; }
+.qn-x:hover { background: var(--saf-emerald); color: var(--saf-emerald-ink); }
+.qn-x:focus-visible { outline: 2px solid var(--saf-emerald); outline-offset: 2px; }
 :is(.qn, .qn-overlay, .qn-ask, .qn-preview)[hidden] { display: none; }
-.qn button { font-family: inherit; color: inherit; cursor: pointer; transition: none; }
+.qn button { font-family: inherit; color: inherit; cursor: pointer; }
 .qn-extras { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; margin: 0 2px 8px 6px; }
 .qn-extras div { display: flex; align-items: center; }
 .qn-extras b { margin-right: 6px; font-size: 11.5px; font-weight: 500; }
@@ -2020,7 +2149,7 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  height: 32px;
+  height: 31px;
   min-width: 0;
   padding: 0 10px;
   background: var(--bg-hover);
@@ -2032,9 +2161,12 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
 .qn-notes > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 .qn-notes span { color: var(--text-muted); font-size: 11px; }
 .qn h3 { margin: 8px 10px 4px; color: var(--text-muted); font-size: 11.5px; font-weight: 500; }
+/* The notes are below the guides when the button is low, so they are close to it. */
+.notes-last h3:first-child { margin-top: 2px; }
+.notes-last .qn-extras { margin-top: 12px; }
 /* A guide is a row: its name and "SMS" are one button, "Note" is the other. */
 .qn .qn-guides { grid-template-columns: 1fr; }
-.qn-guides div { display: flex; height: 32px; background: var(--bg-hover); }
+.qn-guides div { display: flex; height: 31px; background: var(--bg-hover); }
 .qn-guides button { display: flex; align-items: center; font-size: 12px; font-weight: 500; white-space: nowrap; }
 .qn-sms { flex: 1; justify-content: space-between; min-width: 0; padding: 0 3px 0 10px; text-align: left; }
 .qn-note { position: relative; flex: none; padding: 0 5px 0 3px; }
@@ -2070,15 +2202,25 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
 .qn-ask small { grid-column: 1 / -1; color: var(--text-muted); font-size: 11px; }
 .qn-ask small:empty { display: none; }
 /* A short panel: lower rows, then no headings, so that it does not need to scroll. */
-@media (max-height: 670px) {
+@media (max-height: 757px) {
   .qn-guides div { height: 28px; }
   .qn-guides span { height: 22px; }
   .qn-notes button { height: 28px; }
   .qn h3 { margin-block: 5px 3px; }
 }
-@media (max-height: 595px) {
-  .qn h3 { height: 6px; margin: 0; overflow: hidden; visibility: hidden; }
+@media (max-height: 694px) {
   .qn-guides div, .qn-notes button { height: 26px; }
+}
+@media (max-height: 658px) {
+  .qn h3 { height: 6px; margin: 0; overflow: hidden; visibility: hidden; }
+}
+@media (max-height: 610px) {
+  .qn-guides div, .qn-notes button { height: 24px; }
+  .qn-guides span { height: 20px; }
+}
+@media (max-height: 574px) {
+  .qn-guides div, .qn-notes button { height: 22px; }
+  .qn-guides span { height: 18px; }
 }
 /* A speech bubble with what a button copies: grey for a note, green for an SMS. */
 .qn-preview {
@@ -2140,7 +2282,7 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
 @media (max-width: 260px) {
   .qn-extras { gap: 2px; margin-inline: 2px 0; }
   .qn-extras b { margin-right: 3px; font-size: 10px; }
-  .qn-extras button { padding: 0 3px; font-size: 9.5px; }
+  .qn-extras button { padding: 0 3px; font-size: 10px; }
   .qn .qn-notes button { gap: 2px; padding: 0 5px; font-size: 10.5px; letter-spacing: -0.1px; }
   .qn-notes span { font-size: 10px; }
   .qn-guides span { width: 46px; }
@@ -2213,7 +2355,7 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
 .callpad-tabs button:is(:hover, [aria-pressed="true"]) { color: var(--text-main); }
 .callpad-tabs.single { flex-basis: auto; background: none; }
 .callpad-tabs.single::before { content: none; }
-.callpad-tabs.single button { padding: 0 7px; font-size: 13px; font-weight: 600; cursor: default; }
+.callpad-tabs.single button { padding: 1.5px 7px 0; font-size: 13px; font-weight: 600; cursor: default; }
 .callpad-btn {
   flex: none;
   display: grid;
@@ -2331,7 +2473,7 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
   background: var(--color-danger-soft);
 }
 .saka-callback-body {
-  font-size: 9.5px;
+  font-size: 10px;
   line-height: 1.25;
   color: var(--text-muted);
   min-width: 0;
@@ -2346,7 +2488,7 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
 }
 .saka-attempt-pill {
   flex: none;
-  font-size: 9px;
+  font-size: 10px;
   line-height: 1.2;
   padding: 0 4px;
   border-radius: 6px;
@@ -2523,7 +2665,7 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
 }
 .menu-kbd {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 8.5px;
+  font-size: 10px;
   font-weight: 600;
   color: var(--text-muted);
   background: var(--bg-panel);
@@ -2676,12 +2818,12 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
   background: var(--bg-panel);
   border: 1px solid var(--border-line);
   border-radius: var(--radius-md);
-  padding: 8px 10px;
-  margin-bottom: 7px;
+  padding: 7px 10px;
+  margin-bottom: 6px;
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 2px;
   box-sizing: border-box;
   overflow: hidden;
   width: 100%;
@@ -2739,7 +2881,6 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
-  position: relative;
   width: 100%;
   max-width: 100%;
   min-width: 0;
@@ -2754,40 +2895,31 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
   word-break: normal;
   flex: 1;
   min-width: 0;
-  padding-right: 68px; /* Reserves space so top-right hover actions never overlap title words */
 }
 
 .sms-diy-tag-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 1px;
+  gap: 0 4px;
+  margin-bottom: -3px;
 }
 
 .sms-diy-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4.5px;
-  font-size: 9.5px;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px 0 0;
+  background: none;
+  color: var(--saf-emerald);
+  font-size: 10.5px;
   font-weight: 500;
-  line-height: 1;
-  padding: 2.5px 7px;
-  border-radius: 4px;
-  background: rgba(16, 185, 129, 0.12);
-  color: var(--saf-emerald, #10b981);
-  border: 1px solid rgba(16, 185, 129, 0.25);
   cursor: pointer;
-  text-decoration: none;
-  white-space: nowrap;
   max-width: 100%;
   text-align: left;
-  box-sizing: border-box;
 }
 
-.sms-diy-chip:hover {
-  background: rgba(16, 185, 129, 0.22);
-  border-color: var(--saf-emerald);
-}
+.sms-diy-chip:hover span { text-decoration: underline; }
 
 .sms-diy-chip svg {
   color: var(--saf-emerald);
@@ -2805,8 +2937,8 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
 
 .template-card-actions {
   position: absolute;
-  top: 0;
-  right: 0;
+  bottom: 5px;
+  right: 6px;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -2862,59 +2994,19 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
   white-space: pre-wrap;
   word-break: break-word;
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
-.template-card-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 2px;
-  padding-top: 5px;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
-  font-size: 9.5px;
-  color: var(--text-dim);
-}
-
-.sms-meta-info {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.sms-char-badge {
-  color: var(--text-dim);
-  font-weight: 500;
-}
-
-.sms-vars-badge {
-  background: rgba(245, 158, 11, 0.12);
-  color: #fbbf24;
-  border: 1px solid rgba(245, 158, 11, 0.25);
-  border-radius: 3px;
-  padding: 0 4px;
+.sms-count {
+  flex: none;
+  color: #b45309;
+  font-size: 10.5px;
   font-weight: 600;
-  font-size: 9px;
+  line-height: 16px;
 }
-
-.sms-action-hint {
-  font-size: 9px;
-  color: var(--text-dim);
-  opacity: 0.8;
-}
-
-.template-card:hover .sms-action-hint {
-  color: var(--saf-emerald);
-  opacity: 1;
-}
-
-.sms-action-hint.copied {
-  color: var(--saf-emerald, #10b981) !important;
-  font-weight: 600 !important;
-  opacity: 1 !important;
-}
+[data-theme="dark"] .sms-count { color: #fbbf24; }
 
 .template-edit-meta-row {
   display: flex;
@@ -2933,7 +3025,7 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 600;
   color: var(--saf-emerald);
   background: rgba(16, 185, 129, 0.1);
@@ -2954,7 +3046,7 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
   color: var(--saf-emerald);
   border-radius: 3px;
   font-weight: 600;
-  font-size: 9.5px;
+  font-size: 10px;
 }
 
 /* ==========================================================================
@@ -3419,7 +3511,7 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
   font-weight: 600;
 }
 .var-suggestion-subtext {
-  font-size: 9.5px;
+  font-size: 10px;
   color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -3452,7 +3544,7 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
   margin-top: 4px;
 }
 .var-preview-label {
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 600;
   color: var(--text-muted);
   text-transform: uppercase;
@@ -3554,7 +3646,7 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
   line-height: 1.25;
 }
 .setting-toggle-sub {
-  font-size: 9.5px;
+  font-size: 10px;
   color: var(--text-muted);
   line-height: 1.2;
 }
@@ -3840,7 +3932,7 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
 }
 
 .shortcuts-group-title {
-  font-size: 8.5px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.6px;
   color: var(--text-muted);
@@ -3899,7 +3991,7 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
   height: 16px;
   padding: 0 3.5px;
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 8.5px;
+  font-size: 10px;
   font-weight: 600;
   line-height: 1;
   border-radius: 3px;
@@ -3910,7 +4002,7 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
 }
 
 .kbd-sep {
-  font-size: 7.5px;
+  font-size: 10px;
   color: var(--text-muted);
   margin: 0 0.5px;
   user-select: none;
@@ -3971,7 +4063,7 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
 }
 
 .outcome-chips-label {
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -4027,6 +4119,9 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
   -ms-overflow-style: none;
   white-space: nowrap;
 }
+.diy-chips-row.wraps { flex-wrap: wrap; row-gap: 5px; }
+/* On one row, more to the right fades out. */
+.diy-chips-row:not(.wraps) { mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent); }
 .diy-chips-row::-webkit-scrollbar {
   display: none;
 }
@@ -4063,17 +4158,12 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  font-size: 8.5px;
-  padding: 1px 4px;
-  border-radius: 4px;
-  background: rgba(124, 139, 153, 0.15);
   color: var(--text-muted);
   margin-left: 2px;
   pointer-events: none;
 }
 
 .diy-chip.active .diy-sms-badge {
-  background: rgba(16, 185, 129, 0.2);
   color: var(--saf-emerald, #10b981);
 }
 
@@ -4098,7 +4188,7 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  font-size: 9px;
+  font-size: 10px;
   padding: 1px 6px;
   border-radius: 8px;
   background: rgba(59, 130, 246, 0.12);
@@ -4153,7 +4243,7 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
   color: var(--saf-emerald);
   border: 1px solid rgba(16, 185, 129, 0.25);
   border-radius: 10px;
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.4px;
@@ -4202,7 +4292,7 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 700;
   color: var(--text-dim, #94a3b8);
   letter-spacing: 0.5px;
@@ -4213,7 +4303,7 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 600;
   color: var(--saf-emerald);
   background: rgba(16, 185, 129, 0.1);
@@ -4410,176 +4500,78 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
 }
 
 /* ==========================================================================
-   Saved contacts: grouped lists, and a card for the picked one
+   Saved contacts: boxes for an SMS, the saved organizations, and the SMS itself
    ========================================================================== */
-.contacts-mode :is(#mainForm, .footer-bar) { display: none; }
-.contacts-view {
-  --r: 10px;
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.contacts-view [hidden], .contacts-view[hidden] { display: none; }
-.contacts-view button {
+.contacts-mode #mainForm, body:not(.contacts-mode) .copy-sms { display: none; }
+.btn-copy .copy-sms { white-space: pre; }
+/* Something is still missing. It can be pressed, and then says what. */
+.contacts-mode:not(.sms-ready) .btn-copy:not(.done), .contacts-mode:not(.sms-ready) .btn-copy:not(.done):hover { background: var(--bg-hover); color: var(--text-muted); }
+.btn-action.ct-paste { flex: none; height: 24px; background: var(--saf-emerald-soft); color: var(--saf-emerald); }
+.btn-action.ct-paste:hover { background: var(--saf-emerald); color: var(--saf-emerald-ink); }
+.btn-action.ct-paste[hidden], .contacts-view[hidden], .contacts-view [hidden] { display: none; }
+.contacts-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.contacts-view button { border: 0; font-family: inherit; cursor: pointer; }
+.contacts-view button:focus-visible { outline: 2px solid var(--saf-emerald); outline-offset: -2px; }
+/* The end of the list can be scrolled clear of the lightning button and of a message. */
+.ct-main { flex: 1; min-height: 0; margin-bottom: var(--message, 0px); padding: 0 6px 44px; overflow-y: auto; scrollbar-width: none; }
+.contacts-view .item-row { grid-template-columns: minmax(0, 1fr) 20px; gap: 8px; }
+.contacts-view .paste-btn { margin-bottom: 4px; }
+.contacts-view .paste-btn::after { content: ''; position: absolute; inset: -6px -5px -6px -4px; }
+.contacts-view .material-field { height: auto; min-height: 34px; }
+.contacts-view .mat-label { transform: none; top: 0; bottom: auto; height: 14px; font-size: 10.5px; line-height: 14px; }
+.contacts-view .material-field:focus-within .mat-label { color: var(--saf-emerald); font-weight: 600; }
+.contacts-view .material-field:focus-within .mat-underline-continuous { height: 2px; background: var(--saf-emerald); }
+.ct-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 42px; box-sizing: border-box; padding: 17px 0 5px; cursor: text; }
+.ct-chips input {
+  flex: 1 1 72px;
+  min-width: 60px;
+  height: 20px;
+  padding: 0;
   border: 0;
+  outline: 0;
   background: none;
   color: var(--text-main);
   font-family: inherit;
-  cursor: pointer;
-}
-.contacts-view button:focus-visible { outline: 2px solid var(--saf-emerald); outline-offset: -2px; }
-.contacts-view input {
-  width: 100%;
-  border: 0;
-  background: var(--bg-hover);
-  font-family: inherit;
-  color: var(--text-main);
+  font-size: 13px;
+  font-weight: 500;
   text-overflow: ellipsis;
 }
-.contacts-view input::placeholder { color: var(--text-muted); opacity: 1; }
-.contacts-view input:focus { outline: none; }
-.ct-list {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  scrollbar-width: none;
-  padding: 8px;
-}
-.ct-search { position: relative; color: var(--text-muted); }
-.ct-search svg { position: absolute; left: 12px; top: 10px; pointer-events: none; }
-.ct-search input { height: 36px; padding: 0 12px 0 36px; border-radius: 18px; font-size: 13px; }
-.contacts-view .ct-search input:focus { box-shadow: inset 0 0 0 1px var(--saf-emerald); }
-.ct-list h3 { margin: 10px 10px 4px; color: var(--text-muted); font-size: 11.5px; font-weight: 500; }
-.ct-av, .ct-plus {
-  --s: 30px;
-  flex: none;
-  width: var(--s);
-  height: var(--s);
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-}
-.ct-av {
-  background: oklch(.5 .115 var(--h));
-  color: #fff;
-  font-size: calc(var(--s) * .3);
-  font-weight: 700;
-}
-.ct-av.long { font-size: calc(var(--s) * .25); }
-.ct-plus { background: var(--saf-emerald-soft); color: var(--saf-emerald); }
-.ct-rows {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 1px;
-  margin-top: 8px;
-  overflow: hidden;
-  border-radius: var(--r);
-}
-h3 + .ct-rows { margin-top: 0; }
-.contacts-view .ct-rows button {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  min-height: 46px;
-  padding: 6px 10px;
-  background: var(--bg-hover);
-  text-align: left;
-}
-.contacts-view .ct-rows button:is(:hover, .cur) { background: var(--row-over); }
-.contacts-view .ct-rows button.sel { background: var(--row); }
-.ct-rows b { min-width: 0; font-size: 13px; font-weight: 500; line-height: 1.25; overflow-wrap: anywhere; }
-.ct-new b { color: var(--saf-emerald); }
+.ct-chips input::placeholder { color: var(--text-muted); font-weight: 400; opacity: .75; }
+#ct-codes:not(:placeholder-shown) { text-transform: uppercase; }
+.ct-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 1px 0 8px; border-radius: 11px; background: var(--bg-hover); color: var(--text-main); font-size: 12px; font-weight: 500; line-height: 1; letter-spacing: .3px; white-space: nowrap; }
+.ct-chip.fresh { animation: ct-in .5s ease-out; }
+@keyframes ct-in { from { background: var(--saf-emerald); color: var(--saf-emerald-ink); } }
+@media (prefers-reduced-motion: reduce) { .ct-chip.fresh { animation: none; } }
+.ct-chip button { display: grid; place-items: center; width: 20px; height: 20px; margin-left: 1px; border-radius: 50%; background: none; color: var(--text-muted); }
+.ct-chip button:hover { background: var(--tile); color: var(--text-main); }
+/* Over the end of the label's line. */
+.ct-meta { position: absolute; right: 0; top: 0; z-index: 4; display: flex; align-items: center; gap: 4px; height: 14px; color: var(--text-muted); font-size: 10.5px; font-weight: 600; }
+.ct-meta button { height: 20px; margin: -3px 0; padding: 0 9px; border-radius: 10px; background: var(--saf-emerald-soft); color: var(--saf-emerald); font-size: 11px; font-weight: 600; }
+.ct-meta button:hover { background: var(--saf-emerald); color: var(--saf-emerald-ink); }
+.ct-meta .ok { display: flex; align-items: center; gap: 3px; color: var(--saf-emerald); }
+.ct-meta .wrong { color: var(--color-danger); }
+#ctList h3 { margin: 12px 0 6px; color: var(--text-muted); font-size: 11.5px; font-weight: 500; }
+.ct-empty { margin-top: 28px; padding: 0 24px; color: var(--text-muted); font-size: 12px; line-height: 1.45; text-align: center; text-wrap: balance; }
+.ct-rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; overflow: hidden; border-radius: 12px; }
+.ct-rows > div { display: flex; background: var(--bg-hover); }
+.ct-rows > div:is(:hover, .cur, :focus-within) { background: var(--tile); }
+.ct-go { flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 44px; padding: 6px 0 6px 10px; background: none; color: var(--text-main); text-align: left; }
+.ct-av { --s: 28px; flex: none; display: grid; place-items: center; width: var(--s); height: var(--s); border-radius: 50%; background: oklch(.5 .115 var(--h)); color: #fff; font-size: 10.5px; font-weight: 700; }
+.ct-av.long { font-size: 10px; letter-spacing: -.3px; }
 .ct-text { flex: 1; min-width: 0; }
-.ct-text :is(b, small) { display: block; }
-.ct-text small { margin-top: 1px; }
-:is(.ct-text, .ct-who) small { color: var(--text-muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
-/* Nothing saved yet: says what this is for, in the middle, and there is nothing to search. */
-.contacts-view.first .ct-search { display: none; }
-.contacts-view.first .ct-list { display: grid; align-items: safe center; }
-.ct-empty { display: grid; justify-items: center; padding: 8px 20px; text-align: center; }
-.ct-empty .ct-plus { --s: 56px; }
-.ct-empty b { margin-top: 12px; font-size: 15px; font-weight: 600; }
-.ct-empty small { max-width: 220px; margin-top: 4px; color: var(--text-muted); font-size: 12px; line-height: 1.4; text-wrap: balance; }
-.contacts-view .ct-empty button { height: 34px; margin-top: 16px; padding: 0 20px; border-radius: 17px; background: var(--saf-emerald); color: var(--saf-emerald-ink); font-size: 13px; font-weight: 600; }
-.contacts-view .ct-empty button:hover { background: var(--saf-emerald-hover); }
-/* The card is open then, so the button has done its work. */
-.contacts-view:has(.ct-dock:not([hidden])) .ct-empty button { visibility: hidden; }
-.ct-dock {
-  flex: none;
-  display: grid;
-  /* Never wider than the window, however long the name is. */
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-  margin: 0 6px 6px;
-  padding: 10px;
-  border-radius: 18px;
-  background: var(--bg-panel);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text-main) 9%, transparent), 0 6px 24px rgba(0, 0, 0, 0.22);
-}
-.ct-who { display: flex; align-items: center; gap: 8px; min-height: 30px; padding-left: 6px; }
-.ct-who > span { flex: 1; min-width: 0; }
-.ct-who b {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-}
-.ct-who small { display: block; }
-.contacts-view .ct-who button { flex: none; align-self: start; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--bg-hover); color: var(--text-muted); }
-.contacts-view .ct-who button:hover { background: var(--tile); color: var(--text-main); }
-.ct-group { display: grid; gap: 1px; overflow: hidden; border-radius: var(--r); }
-.ct-box { position: relative; }
-.ct-box input { height: 40px; padding: 0 44px 0 12px; font-size: 14px; font-weight: 500; }
-.ct-box:focus-within input { background: var(--row-over); }
-#ctCode { font-size: 17px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
-/* Same size as the hint while empty, so that the hint sits in the middle. */
-.ct-box input:placeholder-shown, #ctCode:placeholder-shown {
-  font-size: 13px;
-  font-weight: 400;
-  letter-spacing: 0;
-  text-transform: none;
-}
-.contacts-view .ct-box button { position: absolute; right: 0; top: 0; width: 42px; height: 40px; display: grid; place-items: center; color: var(--text-muted); }
-.contacts-view .ct-box button:hover { background: var(--row); color: var(--saf-emerald); }
-.ct-end { display: flex; overflow: hidden; border-radius: 17px; }
-.contacts-view .ct-link { flex: 0 0 76px; height: 34px; background: var(--bg-hover); color: var(--text-muted); font-size: 12.5px; font-weight: 500; }
-.contacts-view .ct-link:hover { background: var(--tile); color: var(--text-main); }
-.contacts-view .ct-go {
-  flex: 1;
-  height: 34px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  background: var(--saf-emerald);
-  color: var(--saf-emerald-ink);
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.contacts-view .ct-go:hover:not(:disabled) { background: var(--saf-emerald-hover); }
-.contacts-view .ct-go:disabled { background: var(--bg-hover); color: var(--text-dim); cursor: default; }
-.ct-link:not([hidden]) ~ .ct-go:disabled { box-shadow: inset 1px 0 var(--border-line); }
-.contacts-view .ct-go.done { background: var(--saf-emerald-soft); color: var(--saf-emerald); }
-.ct-go:not(.done) svg:nth-of-type(2), .ct-go.done svg:nth-of-type(1), #ctRemove:not([hidden]) ~ .ct-go svg { display: none; }
-
-@media (max-width: 260px) {
-  /* Small enough to show all ten characters. */
-  #ctCode:not(:placeholder-shown) { font-size: 15px; letter-spacing: .04em; }
-  .contacts-view .ct-link { flex-basis: 62px; }
-}
-
-/* The buttons are in the dock here. */
-.contacts-mode:not(.notes-open) .msg-line { bottom: var(--dock, 0); }
-/* Just above the card, and shaped like it. */
-.contacts-mode.dock-open:not(.notes-open) .msg-line { left: 6px; right: 6px; bottom: calc(var(--dock, 0px) + 12px); border: 0; border-radius: 12px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--text-main) 9%, transparent), 0 6px 18px rgba(0, 0, 0, 0.22); }
-.contacts-mode.dock-open .quick-dock { visibility: hidden; }
+.ct-text :is(b, small) { display: block; overflow-wrap: anywhere; }
+.ct-text b { font-size: 12.5px; font-weight: 600; line-height: 1.25; }
+.ct-text small { margin-top: 1px; color: var(--text-muted); font-size: 11px; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.ct-remove { flex: none; display: grid; place-items: center; width: 34px; background: none; color: var(--text-muted); opacity: 0; }
+.ct-rows > div:hover .ct-remove, .ct-remove:focus-visible { opacity: 1; }
+.ct-remove:hover { color: var(--color-danger); }
+/* The SMS as the customer gets it. */
+.ct-sms { flex: none; max-height: 45%; margin: 4px 6px 2px; padding: 9px 12px 8px; overflow-y: auto; scrollbar-width: none; border-radius: 14px 14px 4px 14px; background: color-mix(in srgb, var(--saf-emerald) 13%, var(--bg-panel)); color: var(--text-main); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; anchor-name: --sms; }
+.ct-sms i { border-bottom: 1px dashed currentColor; color: var(--text-muted); font-style: normal; }
+.ct-sms small { display: block; margin-top: 4px; color: var(--text-muted); font-size: 10.5px; }
+.ct-sms small.many { color: var(--color-warn); font-weight: 600; }
+/* Messages leave the SMS in view. */
+.contacts-mode:not(.notes-open) .msg-line { bottom: anchor(--sms top, anchor(--footer top, 0px)); }
 
 /* My stats */
 .view-sub[hidden] { display: none; }
@@ -4635,3 +4627,34 @@ h3 + .ct-rows { margin-top: 0; }
 .st-actions button:hover { background: var(--bg-hover); }
 .st-actions .sure { border-color: var(--color-danger); color: var(--color-danger); }
 .st-none { margin-top: 28px; line-height: 1.6; text-align: center; }
+
+/* The line, offered from View 360 while it is empty. */
+.offers-line .said-btn { visibility: visible; font-weight: 600; }
+.offers-line .material-field:has(.said-btn:not(:empty)) .field-counter { display: none; }
+.in-words .mat-input::placeholder { letter-spacing: 0; }
+.is-missing :is(.slot, .mat-underline-rest, .mat-underline-continuous) { background: var(--color-warn) !important; opacity: 1; }
+.is-missing .mat-label-main { color: var(--color-warn); font-weight: 600; }
+.st-space { height: 4px; margin: 10px 0 4px; border-radius: 2px; background: var(--slot-empty); overflow: hidden; }
+.st-space i { display: block; height: 100%; border-radius: 2px; background: var(--saf-emerald); }
+
+/* The mouse gets an answer from everything that can be clicked or typed in. It is one short fade of colour, and nothing moves.
+   :where() gives way to any rule above that has its own. */
+:where(button, summary, [role="button"], [role="option"], input, textarea, select, .setting-toggle-row, .menu-item) {
+  transition: color 0.12s, background-color 0.12s, border-color 0.12s, box-shadow 0.12s;
+}
+.mat-underline-track .slot { transition: background-color 0.12s; }
+.material-field:not(.is-focused, .status-passed, .status-failed, :focus-within):hover :is(.mat-underline-rest, .mat-underline-continuous) { background: var(--text-muted); }
+.material-field:not(.is-focused):hover .mat-underline-rest { opacity: 0.7; }
+.material-field:not(.is-focused):hover .slot:not(.filled, .current) { background: color-mix(in srgb, var(--text-muted) 45%, var(--slot-empty)); }
+.setting-toggle-row:hover { border-color: var(--text-dim); background: var(--bg-hover); }
+:is(.modal-text-input, .template-body-textarea, .el-min-sec, .el-label, .el-len):hover:not(:focus) { border-color: var(--text-dim); }
+.sms-search-bar:hover:not(:focus-within) { border-color: var(--text-dim); }
+@media (prefers-reduced-motion: reduce) {
+  :where(button, summary, [role="button"], [role="option"], input, textarea, select, .setting-toggle-row, .menu-item), .mat-underline-track .slot { transition: none; }
+}
+
+/* On the pages with lists it would lie on top of their text. */
+#app:has(:is(#editView, #settingsView, #quickSmsView, #quickInteractionView)[style*="flex"]) .quick-dock { display: none; }
+
+/* A click on an icon is a click on its button. */
+button svg { pointer-events: none; }

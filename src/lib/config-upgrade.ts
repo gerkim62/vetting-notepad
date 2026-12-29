@@ -27,8 +27,10 @@ export function upgradeTypes(saved: VettingType[], defaults: VettingType[], save
     }
     const outcomes = type.outcomes?.filter(o => !retired.has(o.id));
     if (outcomes && outcomes.length < (type.outcomes?.length ?? 0)) { type.outcomes = outcomes; modified = true; }
-    if (def.contacts && Object.keys(def.contacts).some(key => !(key in (type.contacts ?? {})))) {
-      type.contacts = { ...def.contacts, ...type.contacts };
+    const about = def.contacts?.about;
+    if (def.contacts && (type.contacts?.about !== about || Object.keys(def.contacts).some(key => !(key in (type.contacts ?? {}))))) {
+      // The user cannot change what it says, so it is always the newest.
+      type.contacts = { ...def.contacts, ...type.contacts, ...(about && { about }) };
       modified = true;
     }
     if (type.name === def.name) {
@@ -65,6 +67,7 @@ export function upgradeTypes(saved: VettingType[], defaults: VettingType[], save
     }
     if ((def.orderSince ?? 0) > savedVersion) modified = sortFields(type, def, f => f.role === 'secondary') || modified;
     if ((def.reasonOrderSince ?? 0) > savedVersion) modified = sortFields(type, def, f => f.itemType === 'policy' && Boolean(f.compactChip)) || modified;
+    if ((def.diyOrderSince ?? 0) > savedVersion && type.diyActions) modified = sortById(type.diyActions, (def.diyActions || []).map(d => d.id)) || modified;
     for (const diy of def.diyActions || []) {
       const mine = type.diyActions?.find(d => d.id === diy.id);
       if (mine) {
@@ -73,6 +76,8 @@ export function upgradeTypes(saved: VettingType[], defaults: VettingType[], save
           mine[key] = diy[key];
           modified = true;
         }
+        if (diy.was && !mine.was) { mine.was = [...diy.was]; modified = true; }
+        if (mine.smsId && diy.smsWas?.includes(mine.smsId)) { mine.smsId = diy.smsId; modified = true; }
         if (diy.smsId && !mine.smsId && isNew({ since: diy.smsSince })) { mine.smsId = diy.smsId; modified = true; }
         continue;
       }
@@ -109,6 +114,8 @@ function addMissing(mine: VettingField, field: VettingField): boolean {
   if (field.phone && mine.phone === undefined) { mine.phone = true; changed = true; }
   if (field.caller && mine.caller === undefined) { mine.caller = true; changed = true; }
   if (field.kind && mine.kind === undefined) { mine.kind = field.kind; changed = true; }
+  if (field.mpesaTxn && mine.mpesaTxn === undefined) { mine.mpesaTxn = field.mpesaTxn; changed = true; }
+  if (field.multiline && mine.multiline === undefined) { mine.multiline = true; mine.maxLines = field.maxLines; changed = true; }
   if (field.v360PasteOnly && mine.v360PasteOnly === undefined) { mine.v360PasteOnly = true; changed = true; }
   return changed;
 }
@@ -124,8 +131,11 @@ export function sortTypes(saved: VettingType[], defaults: VettingType[]): void {
 
 /** Puts the default's fields of one sort in the default order. The user's own fields keep their places. */
 function sortFields(type: VettingType, def: VettingType, isOne: (f: VettingField) => boolean): boolean {
-  const order = (def.optional || []).filter(isOne).map(f => f.id);
-  const list = type.optional || [];
+  return sortById(type.optional || [], (def.optional || []).filter(isOne).map(f => f.id));
+}
+
+/** Puts the entries that are in `order` in that order, in the places they have between them. */
+function sortById<T extends { id: string }>(list: T[], order: string[]): boolean {
   const slots = list.flatMap((f, i) => (order.includes(f.id) ? [i] : []));
   const sorted = slots.flatMap(i => list[i] ?? []).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
   let changed = false;

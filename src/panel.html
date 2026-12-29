@@ -64,6 +64,8 @@
 
       <div class="title-row">
         <h1 class="type-title" id="typeTitle"></h1>
+        <span class="swap-done" id="swapDone" hidden></span>
+        <button type="button" class="btn-action ct-paste" id="btnContactPaste" data-tip="Sorts whatever you copied into the boxes" hidden><i data-lucide="clipboard-paste" style="width:12px;height:12px;"></i>Paste</button>
         <button type="button" class="btn-action btn-swap" id="btnSwap" aria-disabled="true" hidden>Swap</button>
       </div>
 
@@ -102,7 +104,7 @@
           <button class="btn-action btn-decline" id="btnDecline" aria-haspopup="menu" aria-expanded="false" hidden><span>Decline</span></button>
           <button class="btn-action btn-copy" id="btnCopy" title="Copy to clipboard (Ctrl+Enter)" aria-label="Copy">
             <span class="lay">
-              <b><i data-lucide="copy" style="width:12px;height:12px;"></i>Copy</b>
+              <b><i data-lucide="copy" style="width:12px;height:12px;"></i><span>Copy<span class="copy-sms"> SMS</span></span></b>
               <b><i data-lucide="check" style="width:12px;height:12px;"></i>Copied</b>
             </span>
           </button>
@@ -150,10 +152,14 @@
           <label class="setting-toggle-row">
             <div class="setting-toggle-info">
               <span>Send swaps automatically</span>
-              <span class="setting-toggle-sub">Skips the Send swap click when everything passes.</span>
+              <span class="setting-toggle-sub">Skips the Send swap click when everything passes and there is no Key Comment.</span>
             </div>
             <input type="checkbox" id="chkSendSwap" class="custom-chk">
           </label>
+          <div id="routineBox" hidden>
+            <p>Key Comments that Swap shows, but doesn&rsquo;t ask about:</p>
+            <div class="routine-list" id="routineList"></div>
+          </div>
 
           <div class="section-head" style="margin-top:16px;">Configuration & Data</div>
           <div style="display:flex;gap:6px;margin-bottom:8px;">
@@ -290,6 +296,22 @@
       </div>
     </div> <!-- /.views-root -->
 
+    <!-- A Key Comment that the swap waits at, in place of the buttons -->
+    <section class="ask-card" id="commentCard" role="group" aria-labelledby="commentTitle" hidden>
+      <div class="ask-box">
+        <header>
+          <i><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/><path d="M7 11h10M7 15h6M7 7h8"/></svg></i>
+          <div><b id="commentTitle">Key Comment</b><span id="commentWho"></span></div>
+        </header>
+        <p id="commentText" role="alert"></p>
+        <label><input type="checkbox" id="commentQuiet">Don&rsquo;t ask again, for any customer</label>
+        <div class="ask-pair">
+          <button type="button" id="commentDecline"><i data-lucide="ban" style="width:14px;height:14px;"></i>Decline</button>
+          <button type="button" id="commentGo"><i data-lucide="arrow-right" style="width:14px;height:14px;"></i>Continue swap</button>
+        </div>
+      </div>
+    </section>
+
     <!-- Every message shows here, right above the buttons -->
     <div class="msg-line" id="msgLine" role="status"></div>
 
@@ -369,9 +391,10 @@
 
     <!-- Floating button: Quick notes, with Callpad sliding out of it -->
     <div class="quick-dock" id="quickDock">
-      <button type="button" class="quick-main" id="quickMain" title="Quick notes" aria-label="Quick notes">
+      <button type="button" class="quick-main" id="quickMain" aria-label="Quick notes">
         <i data-lucide="zap" style="width:16px;height:16px;"></i>
       </button>
+      <div class="quick-now" id="quickNow"></div>
       <button type="button" class="quick-pad" id="quickPad" title="Callpad (Alt+Shift+C)" aria-label="Callpad">
         <i data-lucide="clipboard" style="width:16px;height:16px;"></i>
       </button>
