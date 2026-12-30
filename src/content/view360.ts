@@ -6,6 +6,7 @@ import { CALLER_INPUT_ID, CALL_ATTR, V360_ASK_NUMBER, V360_CALLER, V360_HELLO, V
 import { fillCallingNumber } from './swap-number.js';
 import { doInSwap, forgetToldSwap, lookAtSwap } from './swap.js';
 import { isSwapCommand } from '../lib/swap-page.js';
+import { startHomeButton } from './home-button.js';
 
 /**
  * Adds "Send to Notepad" to the Bio Card. After a click, details that appear on the other pages of the same
@@ -335,6 +336,8 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
   sendResponse({ ok: true });
 });
 watchCallerBox();
+// A Home button of our own in View 360's header, visual only (see home-button.ts).
+startHomeButton();
 // Still empty by now: a call from before the reload has ended.
 setTimeout(() => { void checkCaller(); }, SETTLE_MS);
 void refresh();
