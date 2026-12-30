@@ -12,8 +12,8 @@
  * lib/home-button.ts, where they can be tested without a header. view360.ts starts it.
  */
 import {
-  FULL_WIDTH, HEIGHT, LOGO_GAP, MENU_GAP, SLANT, chooseColours, chooseForm, logoEdge, logoInCorner, placement,
-  type Bar, type Form
+  FULL_WIDTH, HEIGHT, LOGO_GAP, MENU_GAP, SLANT, chooseColours, chooseForm, goHome, logoEdge, logoInCorner,
+  placement, type Bar, type Form
 } from '../lib/home-button.js';
 
 const TAG = 'view360-home-button';
@@ -23,7 +23,7 @@ const MAX_RESTORES = 5;
 const MAX_ERRORS = 3;
 
 function onHomeClick(): void {
-  // Visual only for now. Put the click action here later.
+  goHome(document, window.location, (run, ms) => { window.setTimeout(run, ms); });
 }
 
 const CSS = `

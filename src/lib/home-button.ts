@@ -99,3 +99,24 @@ export function chooseColours(backgroundColor: string): Colours {
     ? { background: '#fff', text: backgroundColor, corner: true }
     : { background: GREEN, text: '#fff', corner: false };
 }
+
+/** The event home.ts listens for, and where Home is. Both names are also in swap.ts, which says the
+ * same of itself: these three files agree by convention, not by import, to stay small. */
+export const HOME_EVENT = 'vpad-go-home';
+export const HOME_PATH = '/home';
+/** How long View 360's own router gets before we navigate the plain way. swap.ts:169 allows the same. */
+export const HOME_MS = 3000;
+
+/** Ask View 360's router first, as the notepad's own Home does, so the page is not loaded again.
+ * home.ts reaches that router from the MAIN world and is optional-chained throughout, so it does
+ * nothing at all when `window.next.router` is absent, and says nothing about having failed. swap.ts
+ * does not trust the event alone for that reason; neither does this. Dependencies are passed in so
+ * the fallback can be tested without a real navigation, which jsdom will not perform. */
+export function goHome(
+  doc: Pick<Document, 'dispatchEvent'>,
+  loc: { readonly pathname: string; assign: (path: string) => void },
+  later: (run: () => void, ms: number) => void,
+): void {
+  doc.dispatchEvent(new Event(HOME_EVENT));
+  later(() => { if (loc.pathname !== HOME_PATH) loc.assign(HOME_PATH); }, HOME_MS);
+}
