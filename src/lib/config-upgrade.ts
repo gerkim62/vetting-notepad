@@ -102,6 +102,7 @@ function addMissing(mine: VettingField, field: VettingField): boolean {
   // The user's own wording is used in notes, so the short forms only go with the wording they were made for.
   if (field.short && !mine.short && labelMain(mine.label) === labelMain(field.label)) { mine.short = field.short; changed = true; }
   if (field.tip && mine.tip !== field.tip && labelMain(mine.label) === labelMain(field.label)) { mine.tip = field.tip; changed = true; }
+  if (field.onlyWhenDifferent && !mine.onlyWhenDifferent) { mine.onlyWhenDifferent = field.onlyWhenDifferent; changed = true; }
   if (field.noteText && !mine.noteText && (mine.violationAdvice ?? field.violationAdvice) === field.violationAdvice) {
     mine.noteText = field.noteText;
     changed = true;

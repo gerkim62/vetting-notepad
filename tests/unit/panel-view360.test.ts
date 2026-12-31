@@ -1138,7 +1138,8 @@ describe('Paybill boxes and the next caller', () => {
   it('do not hold the next caller up for a saved organization that was only looked at', async () => {
     type('org', 'Umeme Tokens');
     type('phones', '0700000001');
-    document.querySelector<HTMLElement>('[data-save]')!.click();
+    // Copying saves, so this organization may already be in the book and show "Saved" with no button.
+    document.querySelector<HTMLElement>('[data-save]')?.click();
     await settle();
     call('733333333');
     expect(message()).not.toContain('not copied');

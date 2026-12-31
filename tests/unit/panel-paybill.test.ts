@@ -65,7 +65,8 @@ describe('the SMS', () => {
     expect([chips('codes'), chips('phones'), meta('codes')]).toEqual([[A, B, C], ['0711000555', '0202720231'], '3']);
     await copy();
     expect(copied).toEqual([`Jambo, kindly contact Zuku on 0711000555 or 0202720231 for reversal request of transactions ${A}, ${B} and ${C}. Thank you.`]);
-    expect([el('#btnCopy').classList.contains('done'), (await saved()).map(c => c.name)]).toEqual([true, ['Umeme Tokens', 'Shule Bora']]);
+    // Copying saves the organization, so Zuku joins the book here without an explicit Save.
+    expect([el('#btnCopy').classList.contains('done'), (await saved()).map(c => c.name)]).toEqual([true, ['Umeme Tokens', 'Shule Bora', 'Zuku']]);
   });
 
   it('only gives the contact when there is no code', async () => {
@@ -103,6 +104,55 @@ describe('the SMS', () => {
     await copy();
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: old });
     expect([said(), el('#btnCopy').classList.contains('done')]).toEqual(['Could not copy. Try again.', false]);
+  });
+});
+
+describe('the paybill number', () => {
+  const tog = () => document.querySelector<HTMLElement>('[data-field="paybill"] .ct-tog');
+
+  it('is offered to the SMS only once there is one, and stays out until it is asked for', async () => {
+    type('codes', A);
+    type('org', 'Umeme Tokens');
+    type('phones', '0711000222');
+    await settle();
+    expect(tog()).toBeNull();                                  // nothing to offer yet
+    type('paybill', '247247');
+    await settle();
+    expect(tog()).not.toBeNull();
+    expect(tog()!.getAttribute('aria-checked')).toBe('false');  // off, so the message is unchanged
+    expect(el('#ctSms').textContent).toContain('contact Umeme Tokens on');
+    expect(el('#ctSms').textContent).not.toContain('Paybill');
+  });
+
+  it('goes in and comes back out, and the number is kept either way', async () => {
+    type('codes', A);
+    type('org', 'Umeme Tokens');
+    type('phones', '0711000222');
+    type('paybill', '247247');
+    await settle();
+    tog()!.click();
+    await settle();
+    expect(tog()!.getAttribute('aria-checked')).toBe('true');
+    expect(el('#ctSms').textContent).toContain('Umeme Tokens (Paybill 247247) on');
+    tog()!.click();
+    await settle();
+    expect(el('#ctSms').textContent).toContain('contact Umeme Tokens on');
+    expect(el('#ctSms').textContent).not.toContain('Paybill');
+    expect(box('paybill').value).toBe('247247');               // the bracket went, the number did not
+  });
+
+  it('is copied as it reads, and the bracket leaves no trace behind it', async () => {
+    type('codes', A);
+    type('org', 'Umeme Tokens');
+    type('phones', '0711000222');
+    type('paybill', '247247');
+    await settle();
+    await copy();
+    expect(copied[0]).toBe(`Jambo, kindly contact Umeme Tokens on 0711000222 for reversal request of transaction ${A}. Thank you.`);
+    tog()!.click();
+    await settle();
+    await copy();
+    expect(copied[1]).toBe(`Jambo, kindly contact Umeme Tokens (Paybill 247247) on 0711000222 for reversal request of transaction ${A}. Thank you.`);
   });
 });
 
@@ -172,7 +222,7 @@ describe('typing', () => {
     press('org', 'Enter');
     expect([box('org').value, chips('phones'), document.activeElement]).toEqual(['Shule Bora', ['0722000333'], box('codes')]);
     type('org', '0711');
-    expect([chips('phones'), names()]).toEqual([[], ['Umeme Tokens']]);
+    expect([chips('phones'), names()]).toEqual([[], ['Umeme Tokens', 'Zuku']]);
     press('org', 'Enter');
     expect([box('org').value, chips('phones')]).toEqual(['Umeme Tokens', ['0711000222']]);
   });
@@ -184,6 +234,31 @@ describe('typing', () => {
     expect([chips('phones'), said()]).toEqual([['0732000555'], '0711000555 removed']);
     act('Undo');
     expect(chips('phones')).toEqual(['0711000555', '0732000555']);
+  });
+});
+
+describe('the pinned search', () => {
+  const peek = () => el<HTMLInputElement>('#ct-peek');
+  const tight = () => el('#contactsView').classList.contains('is-tight');
+
+  it('is the Organization box again, so it finds by name, paybill or phone alike', async () => {
+    type('peek', 'Shule');
+    await settle();
+    expect(box('org').value).toBe('Shule');       // one box, not two
+    expect(names()).toEqual(['Shule Bora']);
+    type('peek', '711000222');
+    await settle();
+    expect(names()).toEqual(['Umeme Tokens']);    // a phone finds it too
+  });
+
+  it('carries the name once one is picked', async () => {
+    type('org', 'Umeme Tokens');
+    await settle();
+    expect(peek().value).toBe('Umeme Tokens');
+  });
+
+  it('stays out of the way while every box is on screen', () => {
+    expect(tight()).toBe(false);
   });
 });
 
@@ -205,25 +280,42 @@ describe('saved organizations', () => {
     expect((await saved()).at(-1)!.phones).toEqual(['0709000444']);
   });
 
+  it('say which boxes were filled for you, and wait on the code', async () => {
+    await pick('Umeme Tokens');
+    const filled = [...document.querySelectorAll('#contactsView .ct-filled')]
+      .map(e => e.querySelector('input')?.id);
+    expect(filled).toContain('ct-org');
+    expect(filled).toContain('ct-phones');
+    // Everything it could know is filled, so it waits on the one thing it cannot.
+    expect(document.activeElement).toBe(box('codes'));
+  });
+
+  it('goes to Copy instead when the code is already there', async () => {
+    type('codes', A);
+    await settle();
+    await pick('Umeme Tokens');
+    expect(document.activeElement).toBe(el('#btnCopy'));
+  });
+
   it('are renamed, or kept beside a new one', async () => {
     await pick('Maji Safi');
     type('org', 'Maji Safi Water');
     expect([meta('org'), chips('phones')]).toEqual(['RenameSave new', ['0709000444']]);
     await save();
-    expect([said(), (await saved()).map(c => c.name)]).toEqual(['Renamed', ['Umeme Tokens', 'Shule Bora', 'Maji Safi Water']]);
+    expect([said(), (await saved()).map(c => c.name)]).toEqual(['Renamed', ['Umeme Tokens', 'Shule Bora', 'Zuku', 'Maji Safi Water']]);
     type('org', 'Maji Safi Pipes');
     await save('new');
-    expect((await saved()).map(c => c.name)).toEqual(['Umeme Tokens', 'Shule Bora', 'Maji Safi Water', 'Maji Safi Pipes']);
+    expect((await saved()).map(c => c.name)).toEqual(['Umeme Tokens', 'Shule Bora', 'Zuku', 'Maji Safi Water', 'Maji Safi Pipes']);
   });
 
   it('are removed with Undo', async () => {
     const id = document.querySelector<HTMLElement>('#ctList [data-remove]')!;
     id.click();
     await settle();
-    expect([said(), (await saved()).length]).toEqual(['Umeme Tokens removed', 3]);
+    expect([said(), (await saved()).length]).toEqual(['Umeme Tokens removed', 4]);
     act('Undo');
     await settle();
-    expect([names()[0], (await saved()).length]).toEqual(['Umeme Tokens', 4]);
+    expect([names()[0], (await saved()).length]).toEqual(['Umeme Tokens', 5]);
   });
 });
 

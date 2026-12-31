@@ -13,15 +13,18 @@ export interface Draft {
   phoneText: string;
   /** The saved contact whose name is being changed. */
   from: string;
+  /** Whether this message carries the paybill number. The number is kept either way. */
+  inSms: boolean;
 }
 
 export interface Found { codes: string[]; phones: string[]; paybill: string; org: string }
 /** What can be done with the draft's organization. */
 export type SaveState = 'none' | 'save' | 'saved' | 'update' | 'rename';
 
-export const emptyDraft = (): Draft => ({ codes: [], org: '', phones: [], paybill: '', codeText: '', phoneText: '', from: '' });
+export const emptyDraft = (): Draft => ({ codes: [], org: '', phones: [], paybill: '', codeText: '', phoneText: '', from: '', inSms: false });
 export const sameDraft = (a: Draft, b: Draft): boolean => JSON.stringify(a) === JSON.stringify(b);
-export const isBlank = (d: Draft): boolean => sameDraft({ ...d, from: '' }, emptyDraft());
+// A switch that was flicked is not something typed, so it leaves the draft blank.
+export const isBlank = (d: Draft): boolean => sameDraft({ ...d, from: '', inSms: false }, emptyDraft());
 
 const union = (a: string[], b: string[]): string[] => [...new Set([...a, ...b])];
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();

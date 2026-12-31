@@ -12,8 +12,8 @@
  * lib/home-button.ts, where they can be tested without a header. view360.ts starts it.
  */
 import {
-  FULL_WIDTH, HEIGHT, LOGO_GAP, MENU_GAP, SLANT, chooseColours, chooseForm, goHome, logoEdge, logoInCorner,
-  placement, type Bar, type Form
+  FULL_WIDTH, HEIGHT, HOME_PATH, LOGO_GAP, MENU_GAP, SLANT, chooseColours, chooseForm, goHome, logoEdge,
+  logoInCorner, placement, type Bar, type Form
 } from '../lib/home-button.js';
 
 const TAG = 'view360-home-button';
@@ -156,18 +156,25 @@ function findSpot(header: HTMLElement, was: { form: Form | null; inCorner: boole
     .map(({ rect: r }) => r);
   const edge = logoEdge(logo.rect.left, bar.left, before);
 
-  const inCorner = logoInCorner(edge.left, bar.left, was.inCorner);
-  const from = inCorner ? logo.rect.right : edge.previous;
-  const to = inCorner
-    ? Math.min(
-        bar.right,
-        ...items.filter(({ el, rect: r }) => el !== logo.el && r.right > from).map(({ rect: r }) => r.left)
-      )
-    : edge.left;
+  const atCorner = logoInCorner(edge.left, bar.left, was.inCorner);
+  const leftSide = () => ({ from: edge.previous, to: edge.left, gap: MENU_GAP, right: false });
+  const rightSide = () => {
+    const from = logo.rect.right;
+    const to = Math.min(
+      bar.right,
+      ...items.filter(({ el, rect: r }) => el !== logo.el && r.right > from).map(({ rect: r }) => r.left)
+    );
+    return { from, to, gap: LOGO_GAP, right: true };
+  };
 
-  const form = chooseForm(to - from, inCorner ? LOGO_GAP : MENU_GAP, was.form);
-  if (!form) return null;
-  return { form, bar, from, inCorner, logo: logo.el };
+  // Where the logo sits says which side to try first, not which side has room. A logo set in from the
+  // edge still leaves the rest of the bar to its right; without this the button hides beside a crowded
+  // menu while most of the header is empty. The dark corner stays tied to a logo really in the corner.
+  for (const side of atCorner ? [rightSide(), leftSide()] : [leftSide(), rightSide()]) {
+    const form = chooseForm(side.to - side.from, side.gap, was.form);
+    if (form) return { form, bar, from: side.from, inCorner: atCorner && side.right, logo: logo.el };
+  }
+  return null;
 }
 
 // ---- Our own element ----
@@ -227,6 +234,13 @@ function start(): void {
   }
 
   function place(): void {
+    // Already there: a Home button on /home has nothing to offer, and its click would be a no-op.
+    // place() is on a 1s poll as well as the observers, so a client-side route change is picked up
+    // without listening to the site's router.
+    if (location.pathname === HOME_PATH) {
+      hide();
+      return;
+    }
     const header = findHeader();
     if (header !== watched) {
       resizes.disconnect();

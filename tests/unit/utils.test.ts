@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { escapeHtml, escapeRegExp, uid, debounce, sanitizeRedacted, getAppVersion, getBuildName } from '../../src/lib/utils.js';
+import { escapeHtml, escapeRegExp, uid, debounce, sanitizeRedacted, getAppVersion, getBuildName, dropVar, dropUnknownVars } from '../../src/lib/utils.js';
 import manifest from '../../src/manifest.json';
 
 describe('Shared Utilities Module (utils.js)', () => {
@@ -115,5 +115,28 @@ describe('Shared Utilities Module (utils.js)', () => {
         (globalThis as any).chrome.runtime.getManifest = original;
       }
     });
+  });
+});
+
+describe('template variables that nothing filled in', () => {
+  const REAL = 'Jambo, kindly contact KPLC PREPAID (Paybill {PAYBILL}) on 0703070707 for assistance. Thank you.';
+
+  it('never lets one reach a customer, bracket and all', () => {
+    expect(dropUnknownVars(REAL))
+      .toBe('Jambo, kindly contact KPLC PREPAID on 0703070707 for assistance. Thank you.');
+  });
+
+  it('leaves a message that has none of them alone', () => {
+    const done = 'Jambo, kindly contact KPLC PREPAID (Paybill 888880) on 0703070707 for assistance. Thank you.';
+    expect(dropUnknownVars(done)).toBe(done);
+  });
+
+  it('takes a named one out on its own, with its bracket', () => {
+    expect(dropVar('contact Shop (Paybill {PAYBILL}) on 0722', 'PAYBILL')).toBe('contact Shop on 0722');
+    expect(dropVar('your PUK is {PUK}. Thanks', 'PUK')).toBe('your PUK is . Thanks');
+  });
+
+  it('keeps a bracket that holds no variable', () => {
+    expect(dropUnknownVars('contact Shop (the one on Moi Ave) on 0722')).toBe('contact Shop (the one on Moi Ave) on 0722');
   });
 });

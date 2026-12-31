@@ -10,7 +10,7 @@ import { CallTracker, V360_CALLER, V360_HELLO, callHash, callerNumber, isNumberQ
 import { StatsBook, type Count, type StatNames, type Stats } from './lib/stats.js';
 import { VetTrace, type How } from './lib/vet-trace.js';
 import { StatsView } from './lib/stats-view.js';
-import { tileSpans } from './lib/decline-rows.js';
+import { reasonApplies, tileSpans } from './lib/decline-rows.js';
 import { QuickButton, readPlace } from './lib/quick-button.js';
 import { QuickNotes, noteId } from './lib/quick-notes.js';
 import { freshTemplate, updateTemplates } from './lib/sms-upgrade.js';
@@ -20,7 +20,7 @@ import { fillFromMpesa } from './lib/mpesa-fill.js';
 import { attachFieldUndo } from './lib/field-undo.js';
 import { AND, codesIn, partsOf, phonesIn } from './lib/pick.js';
 import { attachAutoExpand } from './lib/multiline.js';
-import { escapeHtml, escapeRegExp, smsCount, uid, getAppVersion, getBuildName } from './lib/utils.js';
+import { escapeHtml, escapeRegExp, smsCount, uid, getAppVersion, getBuildName, dropVar, dropUnknownVars } from './lib/utils.js';
 import { SmartCallPad, migrateCallpadStorage, readPads } from './lib/callpad.js';
 import { DEFAULT_MAX_SECONDARY, groupStatus, tallySecondary } from './lib/tally.js';
 import { ContactsView } from './lib/contacts-view.js';
@@ -1055,7 +1055,8 @@ const declinePanel = document.getElementById('declinePanel');
 
 /** The rules that can stop this vetting, in the order of their tiles. */
 const declineReasons = (t: VettingType | null | undefined): VettingField[] =>
-  (t?.optional || []).filter(x => x.compactChip && x.itemType === 'policy');
+  (t?.optional || []).filter(x => x.compactChip && x.itemType === 'policy'
+    && reasonApplies(x, id => String(curValues()[id] ?? ''), sameNumber));
 
 function updateDeclineButton() {
   const reasons = declineReasons(curType());
@@ -1063,6 +1064,17 @@ function updateDeclineButton() {
   btnDecline.hidden = reasons.length === 0;
   btnDecline.classList.toggle('on', !!picked);
   btnDecline.firstElementChild.textContent = picked ? labelMain(picked.label) : 'Decline';
+}
+
+/** A reason that has fallen away, because the two numbers turned out to be one, must not leave its violation behind. */
+function dropStaleDeclineReasons() {
+  const t = curType();
+  if (!t) return;
+  const live = new Set(declineReasons(t).map(r => r.id));
+  const st = curStatus();
+  for (const r of t.optional || []) {
+    if (r.compactChip && r.itemType === 'policy' && !live.has(r.id) && st[r.id]) st[r.id] = null;
+  }
 }
 
 /** The first tip waits a moment, so that a quick pick never sees it. From one tile to the next there is no wait. The pointer goes through it to the tiles below. */
@@ -2467,13 +2479,22 @@ const contactsView = new ContactsView(contactsRoot, {
     stopAutoClear();
     syncForm();
   },
-  smsText: (org, phones, codes, isMany) => {
+  smsText: (org, phones, codes, isMany, paybill) => {
     const names = types.find(t => t.id === contactsOwner)?.contacts;
     if (!names) return '';
     const id = codes ? names.sms : names.smsNoCode ?? names.sms;
     const text = (quickSmsTemplates.find(s => s.id === id) ?? DEFAULT_QUICK_SMS.find(s => s.id === id))?.text ?? '';
     const isBeforeCode = new RegExp(`\\b(transaction|code)(?=:?\\s*\\{${escapeRegExp(names.code)}\\})`, 'gi');
-    return resolveTemplateText(isMany ? text.replace(isBeforeCode, '$1s') : text, { [names.name]: org, [names.phone]: phones, [names.code]: codes });
+    const values: Record<string, string> = { [names.name]: org, [names.phone]: phones, [names.code]: codes };
+    let body = isMany ? text.replace(isBeforeCode, '$1s') : text;
+    if (names.paybill) {
+      if (paybill) values[names.paybill] = paybill;
+      // Not wanted, so its whole bracket goes: an unresolved {PAYBILL} would otherwise be sent as it stands,
+      // and the message reads exactly as it did before the token existed.
+      else body = dropVar(body, names.paybill);
+    }
+    // Whatever is left unfilled never goes to a customer as it stands.
+    return dropUnknownVars(resolveTemplateText(body, values));
   },
   copy: async (text, draft) => {
     const t = types.find(x => x.id === contactsOwner);
@@ -3442,6 +3463,7 @@ function bindFormEvents() {
 function syncForm() {
   shareCallingNumber();
   updateMiddleActionButton();
+  dropStaleDeclineReasons();
   updateDeclineButton();
   updateCallerLine();
   paintLine();
@@ -4969,7 +4991,8 @@ function initMenu() {
 /* ==========================================================================
    Quick SMS & Quick Interaction Templates
    ========================================================================== */
-const CURRENT_SMS_VERSION = 7;
+/** 8: the Paybill Reversal messages gained {PAYBILL}, so the new wording reaches a saved copy. */
+const CURRENT_SMS_VERSION = 8;
 
 const DEFAULT_QUICK_SMS: QuickSmsTemplate[] = defaultConfig.quickSmsTemplates;
 
@@ -7009,7 +7032,8 @@ function toggleNotesView() {
 /* ==========================================================================
    Initialization
    ========================================================================== */
-const CURRENT_CONFIG_VERSION = 30;
+/** 32: the Paybill Reversal type learns the PAYBILL variable its SMS template now uses. */
+const CURRENT_CONFIG_VERSION = 32;
 
 function syncVettingTypesWithDefaults(userTypes: VettingType[]): { types: VettingType[]; modified: boolean } {
   const defaults = defaultVettingTypes();

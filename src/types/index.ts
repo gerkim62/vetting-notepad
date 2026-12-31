@@ -45,6 +45,11 @@ export interface VettingField {
   noteText?: string;
   /** Policy only: a few words shown when the pointer rests on this reason. Without it, `info` is shown. */
   tip?: string;
+  /**
+   * Policy only: the rule is about a call from a line other than the one being vetted, so it is not offered
+   * while `attachTo` holds the same number as the field named here.
+   */
+  onlyWhenDifferent?: string;
   /** Earlier wordings of `noteText`. They are updated in saved settings, and still read in old notes. */
   noteWas?: string[];
   /** Earlier wordings of `info`. They are updated in saved settings, but never when the user wrote their own. */
@@ -85,6 +90,8 @@ export interface ContactSmsSettings {
   name: string;
   phone: string;
   code: string;
+  /** The paybill number. Its bracket in the template disappears when the SMS is not to carry it. */
+  paybill?: string;
 }
 
 export interface VettingType {

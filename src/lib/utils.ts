@@ -55,6 +55,26 @@ export function escapeRegExp(str: unknown): string {
 /**
  * Sanitizes rich HTML markup using direct npm DOMPurify.
  */
+/** Takes one template variable out, with the bracket it sits in when it has one of its own. */
+export function dropVar(text: string, name: string): string {
+  const token = `\\{${escapeRegExp(name)}\\}`;
+  return text
+    .replace(new RegExp(`\\s*\\([^()]*${token}[^()]*\\)`, 'gi'), '')
+    .replace(new RegExp(token, 'gi'), '');
+}
+
+/**
+ * Takes out any variable nothing filled in. A message goes to a customer, so a leftover
+ * {PAYBILL} must never be sent as it stands: a template can gain a variable that the saved
+ * settings do not know yet, and the only safe reading of one is that it was not wanted.
+ */
+export function dropUnknownVars(text: string): string {
+  return text
+    .replace(/\s*\([^()]*\{[^{}]+\}[^()]*\)/g, '')
+    .replace(/\{[^{}]+\}/g, '')
+    .replace(/ {2,}/g, ' ');
+}
+
 export function sanitizeHtml(dirty: unknown): string {
   if (dirty === null || dirty === undefined) return '';
   if (DOMPurify?.sanitize) {

@@ -21,7 +21,7 @@ export interface ContactsDeps {
   /** `isPicked`: nothing but a saved organization, which takes one click to put back. */
   setDraft: (draft: Draft, isPicked: boolean) => void;
   /** The SMS. Without a code it only gives the contact details. */
-  smsText: (org: string, phones: string, codes: string, isMany: boolean) => string;
+  smsText: (org: string, phones: string, codes: string, isMany: boolean, paybill: string) => string;
   /** Copies the SMS. False when the clipboard refused it. */
   copy: (text: string, draft: Draft) => Promise<boolean>;
   setReady: (isReady: boolean) => void;
@@ -55,8 +55,9 @@ const row = (field: Field, label: string, extra: string, isNeeded: boolean): str
 
 const HTML = `
   <div class="ct-main">
+    <div class="ct-peek"><div class="ct-peek-box">${renderIcon('Search', { size: 13 })}<input id="ct-peek" data-in="org" autocomplete="off" spellcheck="false" aria-label="Find an organization" placeholder="Name, paybill or phone"></div></div>
     ${row('codes', 'M-PESA codes', '', false)}
-    ${row('org', 'Organization', `placeholder="Name, paybill or phone" maxlength="${LONGEST_NAME}"`, true)}
+    ${row('org', 'Organization', `placeholder="Name" maxlength="${LONGEST_NAME}"`, true)}
     ${row('phones', 'Phones', 'inputmode="tel"', true)}
     ${row('paybill', 'Paybill number', 'placeholder="Optional" inputmode="numeric" maxlength="7"', false)}
     <div id="ctList"></div>
@@ -221,10 +222,24 @@ export class ContactsView {
   private pick(contact: Contact): void {
     this.marked = 0;
     this.change(pickContact(this.draft, this.book, contact));
+    // The boxes filled themselves while you were looking at the list, so they say so for a moment.
+    for (const field of ['org', 'phones', 'paybill'] as const) {
+      const el = this.input(field).closest('.material-field');
+      if (!el || !this.draft[field].length) continue;
+      el.classList.remove('ct-filled');
+      void el.clientWidth;                       // so a second pick plays the animation again
+      el.classList.add('ct-filled');
+      setTimeout(() => el.classList.remove('ct-filled'), 700);
+    }
+    // The list is done with; the boxes are what matters now. scrollTop, not scrollTo, which
+    // jsdom does not have: a throw here would take focusNext down with it.
+    const main = this.root.querySelector('.ct-main');
+    if (main instanceof HTMLElement) main.scrollTop = 0;
     this.focusNext();
   }
 
   private bind(): void {
+    this.root.querySelector('.ct-main')?.addEventListener('scroll', () => this.syncPeek(), { passive: true });
     this.root.addEventListener('click', e => this.onClick(e));
     this.root.addEventListener('input', e => { if (e.target instanceof HTMLInputElement) this.onInput(e.target); });
     this.root.addEventListener('keydown', e => { if (e.target instanceof HTMLInputElement) this.onKey(e, e.target); });
@@ -259,8 +274,9 @@ export class ContactsView {
       if (target !== org) target?.closest('.ct-chips')?.querySelector('input')?.focus();
       return;
     }
-    const { paste, chip, contact, remove, save } = button.dataset;
-    if (isField(paste)) void this.pasteFrom(paste);
+    const { paste, chip, contact, remove, save, inSms } = button.dataset;
+    if (inSms) this.change({ ...this.draft, inSms: !this.draft.inSms });
+    else if (isField(paste)) void this.pasteFrom(paste);
     else if (chip) this.removeChip(chip);
     else if (save) void this.save(save === 'new');
     else if (remove) void this.remove(remove);
@@ -350,7 +366,11 @@ export class ContactsView {
       if (input.value !== draft[field]) input.value = draft[field];
       input.closest('.material-field')?.classList.toggle('status-passed', draft[field].trim() !== '');
     }
+    const peek = this.el<HTMLInputElement>('ct-peek');
+    if (document.activeElement !== peek && peek.value !== draft.org) peek.value = draft.org;
+    this.syncPeek();
     this.setHtml(this.root.querySelector('[data-field="org"] .ct-meta'), this.saveHtml());
+    this.setHtml(this.root.querySelector('[data-field="paybill"] .ct-meta'), this.paybillHtml());
     this.drawList(book);
     this.drawSms();
   }
@@ -393,6 +413,28 @@ export class ContactsView {
     this.setHtml(this.el('ctList'), list.length ? `<h3>${isGuess ? 'Did you mean' : 'Saved'}</h3><div class="ct-rows">${list.map(item).join('')}</div>` : empty);
   }
 
+  /** Offers the paybill number to the SMS. It is saved with the organization whether or not it goes. */
+  private paybillHtml(): string {
+    if (!this.draft.paybill.trim()) return '';
+    const on = this.draft.inSms;
+    return `<button type="button" class="ct-tog${on ? ' on' : ''}" data-in-sms="1" role="switch" aria-checked="${on}"`
+      + ` data-tip="${on ? 'Leave it out of the SMS' : 'Put it in the SMS'}">in SMS</button>`;
+  }
+
+  /** The pinned search is for when the boxes are not all on screen; while they are, they do the
+   *  finding themselves and it stays out of the way. Measured, so it never guesses at a height. */
+  private syncPeek(): void {
+    const main = this.root.querySelector('.ct-main');
+    const rows = this.root.querySelectorAll('.item-row');
+    if (!main || rows.length === 0) return;
+    const first = rows.item(0)?.getBoundingClientRect();
+    const last = rows.item(rows.length - 1)?.getBoundingClientRect();
+    if (!first || !last) return;
+    const box = main.getBoundingClientRect();
+    const whole = first.top >= box.top - 1 && last.bottom <= box.bottom + 1;
+    this.root.classList.toggle('is-tight', !whole);
+  }
+
   private drawSms(): void {
     const { codes, phones, codeText, phoneText } = this.draft;
     const org = this.draft.org.replace(/\s+/g, ' ').trim();
@@ -401,7 +443,8 @@ export class ContactsView {
     box.hidden = !hasOrg && !phones.length && !codes.length && !codeText.trim();
     // A half-typed code is still a code, so the SMS is about a reversal already.
     const shownCodes = codeText.trim() ? [...codes, '\u0003'] : codes;
-    const text = this.deps.smsText(hasOrg ? org : '\u0001', listed(phones, 'or') || '\u0002', listed(shownCodes, 'and'), shownCodes.length > 1);
+    const paybill = this.draft.inSms ? this.draft.paybill.trim() : '';
+    const text = this.deps.smsText(hasOrg ? org : '\u0001', listed(phones, 'or') || '\u0002', listed(shownCodes, 'and'), shownCodes.length > 1, paybill);
     const isReady = hasOrg && phones.length > 0 && !codeText.trim() && !phoneText.trim();
     this.sms = isReady ? text : '';
     const parts = smsCount(text);
@@ -424,7 +467,12 @@ export class ContactsView {
     const { sms, draft } = this;
     if (!sms) return;
     if (!await this.deps.copy(sms, draft)) return this.deps.say('Could not copy. Try again.');
-    if (sameName(this.book, draft.org)) await this.edit(book => { const saved = sameName(book, draft.org); if (saved) saved.uses++; });
+    // Copying saves: the organization the agent just sent an SMS to is one they will meet again, and the copy
+    // is the moment every field is filled. Before 4.3.1 this was the `?? addContact(...)` fallback; it was
+    // dropped there, so nothing could become known except by an explicit Save. Normalised as save() does,
+    // so one name cannot become two entries.
+    const name = draft.org.replace(/\s+/g, ' ').trim();
+    if (name) await this.edit(book => { (sameName(book, name) ?? addContact(book, name, draft.phones, draft.paybill)).uses++; });
   }
 
   private async save(isNew: boolean): Promise<void> {

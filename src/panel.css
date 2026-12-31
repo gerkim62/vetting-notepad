@@ -4505,15 +4505,24 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
 .contacts-mode #mainForm, body:not(.contacts-mode) .copy-sms { display: none; }
 .btn-copy .copy-sms { white-space: pre; }
 /* Something is still missing. It can be pressed, and then says what. */
-.contacts-mode:not(.sms-ready) .btn-copy:not(.done), .contacts-mode:not(.sms-ready) .btn-copy:not(.done):hover { background: var(--bg-hover); color: var(--text-muted); }
+/* Waiting for an SMS, not unavailable: Copy keeps its emerald so it stays the primary action and stays
+   apart from Clear, which shares --bg-hover and would otherwise read as one bar with it.
+   The label is --text-main, not --saf-emerald as elsewhere on this fill: emerald on it is 3.68:1 in dark
+   and 4.13:1 in light, and this label has to be read on every call. */
+.contacts-mode:not(.sms-ready) .btn-copy:not(.done), .contacts-mode:not(.sms-ready) .btn-copy:not(.done):hover { background: var(--saf-emerald-soft); color: var(--text-main); }
+/* While waiting, the two buttons carry near-identical fills: in light both are near-white, so lightness alone
+   cannot tell them apart. An edge separates them in either theme, as .ask-pair button already does. */
+.contacts-mode:not(.sms-ready) .action-row .btn-action { box-shadow: inset 0 0 0 1px var(--border-line); }
 .btn-action.ct-paste { flex: none; height: 24px; background: var(--saf-emerald-soft); color: var(--saf-emerald); }
 .btn-action.ct-paste:hover { background: var(--saf-emerald); color: var(--saf-emerald-ink); }
 .btn-action.ct-paste[hidden], .contacts-view[hidden], .contacts-view [hidden] { display: none; }
 .contacts-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .contacts-view button { border: 0; font-family: inherit; cursor: pointer; }
 .contacts-view button:focus-visible { outline: 2px solid var(--saf-emerald); outline-offset: -2px; }
-/* The end of the list can be scrolled clear of the lightning button and of a message. */
-.ct-main { flex: 1; min-height: 0; margin-bottom: var(--message, 0px); padding: 0 6px 44px; overflow-y: auto; scrollbar-width: none; }
+/* The end of the list can be scrolled clear of the lightning button and of a message.
+   It scrolls as #mainForm does: the scrollbar is shown and its room is kept, so a list too long to fit
+   says so, and the right edge does not move when it starts to scroll. */
+.ct-main { flex: 1; min-height: 0; margin-bottom: var(--message, 0px); padding: 0 6px 44px; overflow-y: auto; scrollbar-gutter: stable; }
 .contacts-view .item-row { grid-template-columns: minmax(0, 1fr) 20px; gap: 8px; }
 .contacts-view .paste-btn { margin-bottom: 4px; }
 .contacts-view .paste-btn::after { content: ''; position: absolute; inset: -6px -5px -6px -4px; }
@@ -4545,11 +4554,34 @@ textarea.mat-input.vfield-textarea::-webkit-resizer {
 .ct-chip button { display: grid; place-items: center; width: 20px; height: 20px; margin-left: 1px; border-radius: 50%; background: none; color: var(--text-muted); }
 .ct-chip button:hover { background: var(--tile); color: var(--text-main); }
 /* Over the end of the label's line. */
+/* The pinned search. While all four boxes are on screen they do the finding themselves, so it is
+   not there at all; once one is cut off it slides in, carrying the organization's name. It is the
+   Organization box again, not a second one, so it finds by name, paybill or phone exactly as that
+   box does. */
+.ct-peek { position: sticky; top: 0; z-index: 7; margin: 0 -6px; max-height: 0; opacity: 0; overflow: hidden; background: var(--bg-panel); transition: max-height 0.38s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.22s ease; }
+.is-tight .ct-peek { max-height: 46px; opacity: 1; }
+.ct-peek-box { display: flex; align-items: center; gap: 8px; height: 30px; margin: 6px 8px 7px; padding: 0 11px; border-radius: 15px; background: var(--bg-hover); color: var(--text-dim); }
+.ct-peek-box:focus-within { box-shadow: inset 0 0 0 1px var(--saf-emerald); color: var(--saf-emerald); }
+.ct-peek input { flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: none; color: var(--text-main); font-size: 12.5px; font-weight: 600; text-overflow: ellipsis; }
+.ct-peek input::placeholder { color: var(--text-muted); font-weight: 400; opacity: 0.75; }
+
+/* A box that was filled for you says so for a moment, rather than changing while you look elsewhere. */
+.ct-filled { animation: ct-filled 0.7s ease-out; }
+@keyframes ct-filled { from { background: var(--saf-emerald-soft); } to { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .ct-peek { transition: none; } .ct-filled { animation: none; } }
+
 .ct-meta { position: absolute; right: 0; top: 0; z-index: 4; display: flex; align-items: center; gap: 4px; height: 14px; color: var(--text-muted); font-size: 10.5px; font-weight: 600; }
 .ct-meta button { height: 20px; margin: -3px 0; padding: 0 9px; border-radius: 10px; background: var(--saf-emerald-soft); color: var(--saf-emerald); font-size: 11px; font-weight: 600; }
 .ct-meta button:hover { background: var(--saf-emerald); color: var(--saf-emerald-ink); }
 .ct-meta .ok { display: flex; align-items: center; gap: 3px; color: var(--saf-emerald); }
 .ct-meta .wrong { color: var(--color-danger); }
+/* The paybill switch. Smaller and quieter than the counts beside it, because it is a choice
+   and not a reading, and off has to look unmistakably unlike on: the rule above paints every
+   .ct-meta button emerald, which would make an off switch wear the on colour. */
+.ct-meta button.ct-tog { height: 16px; margin: -1px 0; padding: 0 7px; border-radius: 8px; background: var(--bg-hover); color: var(--text-dim); font-size: 9.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; box-shadow: inset 0 0 0 1px var(--border-line); transition: background-color 0.14s, color 0.14s, box-shadow 0.14s; }
+.ct-meta button.ct-tog:hover { background: var(--tile); color: var(--text-main); box-shadow: inset 0 0 0 1px var(--underline-idle); }
+.ct-meta button.ct-tog.on { background: var(--saf-emerald-soft); color: var(--saf-emerald-light); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--saf-emerald) 48%, transparent); }
+.ct-meta button.ct-tog.on:hover { background: color-mix(in srgb, var(--saf-emerald) 26%, var(--bg-panel)); color: var(--saf-emerald-ink); }
 #ctList h3 { margin: 12px 0 6px; color: var(--text-muted); font-size: 11.5px; font-weight: 500; }
 .ct-empty { margin-top: 28px; padding: 0 24px; color: var(--text-muted); font-size: 12px; line-height: 1.45; text-align: center; text-wrap: balance; }
 .ct-rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; overflow: hidden; border-radius: 12px; }

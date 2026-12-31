@@ -15,6 +15,17 @@ const v3 = () => defaults().filter(t => !t.since).map(t => {
 });
 
 describe('upgrading saved settings', () => {
+  /* A template that gained a variable is no use while the type does not know the variable's name:
+     the SMS would go out with a literal {PAYBILL} in it. */
+  it('teaches a saved Paybill Reversal the paybill variable', () => {
+    const saved = defaults();
+    const type = saved.find(t => t.id === 'paybill_reversal');
+    if (!type?.contacts) throw new Error('no paybill_reversal contacts in the config');
+    delete (type.contacts as { paybill?: string }).paybill;      // as it is for anyone upgrading
+    expect(upgradeTypes(saved, defaults(), 31)).toBe(true);
+    expect(saved.find(t => t.id === 'paybill_reversal')?.contacts?.paybill).toBe('PAYBILL');
+  });
+
   it('brings a version 3 setup level with the new config', () => {
     const saved = v3();
     const q = saved.find(t => t.id === 'startkey')!.optional.find(f => f.id === 'sk_sec_questions')!;
@@ -26,6 +37,18 @@ describe('upgrading saved settings', () => {
     expect(start.diyActions?.some(d => d.smsId === 'sms_pin_forgot_334')).toBe(true);
     expect(saved.some(t => t.id === 'till_puk')).toBe(true);
     expect(saved.find(t => t.id === 'swap')!.optional.find(f => f.id === 'sw_fdn1')?.v360).toBe('fdns');
+  });
+
+  it('hands a setup already up to date the new own-line rule, and leaves its wording alone', () => {
+    const saved = defaults();
+    const rule = saved.find(t => t.id === 'startkey')!.optional!.find(f => f.id === 'sk_call_inactive')!;
+    delete rule.onlyWhenDifferent;
+    rule.label = 'Not Active // my wording';
+    rule.violationAdvice = 'My own advice';
+    expect(upgradeTypes(saved, defaults(), 30)).toBe(true);
+    expect(rule.onlyWhenDifferent).toBe('sk_msisdn');
+    expect(rule.label).toBe('Not Active // my wording');
+    expect(rule.violationAdvice).toBe('My own advice');
   });
 
   it('keeps edits, and does not bring back what the user deleted', () => {

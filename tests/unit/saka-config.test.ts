@@ -264,3 +264,31 @@ describe('SAKA Vetting Configuration', () => {
   });
 });
 
+describe('Reasons that only apply to a call from another line', () => {
+  interface Rule { id: string; itemType?: string; attachTo?: string; onlyWhenDifferent?: string }
+  interface Loose { types: Array<{ id: string; required?: Rule[]; optional?: Rule[] }> }
+  const loose: Loose = JSON.parse(JSON.stringify(config));
+  const marked = loose.types.flatMap(t =>
+    [...(t.required ?? []), ...(t.optional ?? [])]
+      .filter(f => f.onlyWhenDifferent)
+      .map(field => ({ type: t, field })));
+
+  it('point at a field of their own type, and hang on one too', () => {
+    expect(marked.length).toBeGreaterThan(0);
+    for (const { type, field } of marked) {
+      const ids = [...(type.required ?? []), ...(type.optional ?? [])].map(f => f.id);
+      expect(ids).toContain(field.onlyWhenDifferent);
+      expect(ids).toContain(field.attachTo);
+      expect(field.itemType).toBe('policy');
+      // It compares the two, so it cannot be the field it hangs on.
+      expect(field.onlyWhenDifferent).not.toBe(field.attachTo);
+    }
+  });
+
+  it('cover the Start Key calling number, which may be on expiry when it is the customer\'s own line', () => {
+    const t = loose.types.find(x => x.id === 'startkey');
+    const rule = [...(t?.required ?? []), ...(t?.optional ?? [])].find(f => f.id === 'sk_call_inactive');
+    expect(rule?.attachTo).toBe('sk_callno');
+    expect(rule?.onlyWhenDifferent).toBe('sk_msisdn');
+  });
+});

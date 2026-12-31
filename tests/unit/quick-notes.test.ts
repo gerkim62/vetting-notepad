@@ -39,7 +39,8 @@ describe('SMS endings', () => {
 describe('checked SMS texts', () => {
   it('replaces every earlier wording, with either ending, and keeps reworded ones', () => {
     const changed = config.quickSmsTemplates.filter(s => 'was' in s);
-    expect(changed).toHaveLength(9);
+    // 11 since the two Paybill Reversal messages gained {PAYBILL}; the loop below checks both.
+    expect(changed).toHaveLength(11);
     for (const now of changed) {
       const { was } = now as { was: string[] };
       for (const text of was.flatMap(w => [w, w.replace(/Thank you\.$/, 'Safaricom.')])) {

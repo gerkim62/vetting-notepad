@@ -30,25 +30,22 @@ describe('how the panel scrolls', () => {
   });
 
   /*
-   * The Paybill screen hides its scrollbar instead. So its right edge does not move either, but its
-   * rows end at x = 276, which is 10 px further out than every one of the other 19 types, and a list
-   * that is too long to fit shows nothing at all to say so.
-   *
-   * Measured with 20 saved organizations at 282 x 820: 1174 px of list in a 703 px box, so 471 px
-   * below the fold, and the width of the scrollbar is 0.
+   * The Paybill screen used to hide its scrollbar: its rows ended at x = 276, 10 px further out than
+   * every one of the other 19 types, and a list too long to fit showed nothing at all to say so.
+   * Measured then with 20 saved organizations at 282 x 820: 1174 px of list in a 703 px box, so 471 px
+   * below the fold, and the width of the scrollbar was 0. It now scrolls as the main form does.
    */
-  it('the Paybill screen hides its scrollbar', () => {
+  it('the Paybill screen shows its scrollbar and keeps the room for it', () => {
     const ctMain = rule('.ct-main');
     expect(ctMain).toContain('overflow-y: auto');
-    expect(ctMain).toContain('scrollbar-width: none');
-    expect(ctMain).not.toContain('scrollbar-gutter');
+    expect(ctMain).toContain('scrollbar-gutter: stable');
+    expect(ctMain).not.toContain('scrollbar-width: none');
   });
 
-  it('so the two screens do not agree, which is the thing to decide', () => {
-    const hidesIt = rule('.ct-main').includes('scrollbar-width: none');
-    const keepsRoom = rule('#mainForm').includes('scrollbar-gutter: stable');
-    // Both true today. When one of them changes, this test says so.
-    expect([hidesIt, keepsRoom]).toEqual([true, true]);
+  it('so the two screens agree', () => {
+    const keepsRoom = (selector: string) => rule(selector).includes('scrollbar-gutter: stable');
+    // The decision this test used to ask for: both screens scroll the same way.
+    expect([keepsRoom('.ct-main'), keepsRoom('#mainForm')]).toEqual([true, true]);
   });
 });
 
