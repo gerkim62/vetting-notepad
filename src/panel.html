@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="auto">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Vetting Notepad</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+
+<body>
+  <div id="app">
+    <!-- Main Views Container -->
+    <div class="views-root">
+      <!-- The vetting types -->
+      <header class="top-nav">
+        <div id="typeBar" class="type-bar" role="group" aria-label="Vetting type"></div>
+
+        <!-- Hamburger Menu Icon -->
+        <button class="ibtn" id="btnMenu" title="Menu" aria-label="Menu">
+          <i data-lucide="menu" style="width:14px;height:14px;"></i>
+        </button>
+      </header>
+
+      <!-- Hamburger Menu Dropdown Popover -->
+      <div class="menu-dropdown" id="menuDropdown" style="display:none;" role="menu">
+        <button type="button" class="menu-item" id="menuItemNotes" role="menuitem">
+          <i data-lucide="notebook" style="width:13px;height:13px;"></i>
+          <span>Notes</span>
+          <kbd class="menu-kbd">Alt+Shift+N</kbd>
+        </button>
+        <button type="button" class="menu-item" id="menuItemQuickSms" role="menuitem">
+          <i data-lucide="message-square" style="width:13px;height:13px;"></i>
+          <span>Quick SMS</span>
+          <kbd class="menu-kbd">Alt+Shift+M</kbd>
+        </button>
+        <button type="button" class="menu-item" id="menuItemQuickInteraction" role="menuitem">
+          <i data-lucide="message-circle" style="width:13px;height:13px;"></i>
+          <span>Quick Interaction</span>
+        </button>
+        <button type="button" class="menu-item" id="menuItemEditType" role="menuitem">
+          <i data-lucide="pencil" style="width:13px;height:13px;"></i>
+          <span>Edit Vetting Items</span>
+        </button>
+        <button type="button" class="menu-item" id="menuItemNewType" role="menuitem">
+          <i data-lucide="plus" style="width:13px;height:13px;"></i>
+          <span>New vetting type</span>
+        </button>
+        <button type="button" class="menu-item" id="menuItemStats" role="menuitem">
+          <i data-lucide="chart-column" style="width:13px;height:13px;"></i>
+          <span>My stats</span>
+        </button>
+        <button type="button" class="menu-item" id="menuItemShortcuts" role="menuitem">
+          <i data-lucide="keyboard" style="width:13px;height:13px;"></i>
+          <span>Shortcuts</span>
+          <kbd class="menu-kbd">?</kbd>
+        </button>
+        <button type="button" class="menu-item" id="menuItemSettings" role="menuitem">
+          <i data-lucide="settings" style="width:13px;height:13px;"></i>
+          <span>Settings</span>
+          <kbd class="menu-kbd">Alt+Shift+S</kbd>
+        </button>
+      </div>
+
+      <div class="title-row">
+        <h1 class="type-title" id="typeTitle"></h1>
+        <span class="swap-done" id="swapDone" hidden></span>
+        <button type="button" class="btn-action ct-paste" id="btnContactPaste" data-tip="Sorts whatever you copied into the boxes" hidden><i data-lucide="clipboard-paste" style="width:12px;height:12px;"></i>Paste</button>
+        <button type="button" class="btn-action btn-swap" id="btnSwap" aria-disabled="true" hidden>Swap</button>
+      </div>
+
+      <!-- Main Scrollable Form Area -->
+      <div class="scroll-pane" id="mainForm"></div>
+
+      <!-- Saved contacts, for types that only send an SMS -->
+      <div class="contacts-view" id="contactsView" hidden></div>
+
+      <!-- Compact Footer -->
+      <footer class="footer-bar">
+        <!-- Reasons to decline, over the dimmed form -->
+        <div class="decline-scrim" id="declineScrim" hidden>
+          <div class="decline-panel" id="declinePanel" role="menu" aria-label="Decline reasons"></div>
+        </div>
+
+        <!-- Outcome Action Selector Chips Row -->
+        <div class="outcome-chips-row" id="outcomeChipsRow" style="display:none;"></div>
+
+        <!-- Contextual DIY Action Chips Row -->
+        <div class="diy-chips-row" id="diyChipsRow" style="display:none;"></div>
+
+        <!-- Action Row -->
+        <div class="action-row">
+          <div class="middle-action-wrap">
+            <button class="btn-action btn-clear flip-visible" id="btnClear" title="Clear filled items">
+              <i data-lucide="trash-2" style="width:12px;height:12px;"></i>
+              <span id="clearBtnText">Clear</span>
+            </button>
+            <button class="btn-action btn-paste flip-hidden" id="btnPaste"
+              title="Paste vetting data from clipboard (Ctrl+Shift+V)">
+              <i data-lucide="clipboard-paste" style="width:12px;height:12px;"></i>
+              <span id="pasteBtnText">Paste</span>
+            </button>
+          </div>
+          <button class="btn-action btn-decline" id="btnDecline" aria-haspopup="menu" aria-expanded="false" hidden><span>Decline</span></button>
+          <button class="btn-action btn-copy" id="btnCopy" title="Copy to clipboard (Ctrl+Enter)" aria-label="Copy">
+            <span class="lay">
+              <b><i data-lucide="copy" style="width:12px;height:12px;"></i><span>Copy<span class="copy-sms"> SMS</span></span></b>
+              <b><i data-lucide="check" style="width:12px;height:12px;"></i>Copied</b>
+            </span>
+          </button>
+        </div>
+      </footer>
+
+      <!-- Sub-view: Settings & Theme Screen -->
+      <div class="view-sub" id="settingsView" style="display:none;">
+        <div class="view-header">
+          <button class="ibtn" id="btnBackSettings" title="Back to main">
+            <i data-lucide="chevron-left" style="width:13px;height:13px;"></i>
+          </button>
+          <span class="view-title">Settings</span>
+        </div>
+        <div class="scroll-pane" style="padding:8px 10px;">
+          <div class="section-head">Appearance Theme</div>
+          <div class="setting-chips" id="themeChips">
+            <button class="chip" data-theme-val="auto">Auto (System)</button>
+            <button class="chip" data-theme-val="light">Light</button>
+            <button class="chip" data-theme-val="dark">Dark</button>
+          </div>
+
+          <div class="section-head" style="margin-top:14px;">Auto-Clear Details After Copy</div>
+          <p style="font-size:10.5px;color:var(--text-muted);margin-bottom:6px;">Wipes customer data after a countdown.
+            Typing or clicking Cancel in the bottom line halts it.</p>
+          <div class="setting-chips" id="autoClearChips">
+            <button class="chip" data-ac="0">Off (Default)</button>
+            <button class="chip" data-ac="5">5s</button>
+            <button class="chip" data-ac="10">10s</button>
+            <button class="chip" data-ac="15">15s</button>
+            <button class="chip" data-ac="30">30s</button>
+            <button class="chip" data-ac="60">1m</button>
+          </div>
+
+          <div class="section-head" style="margin-top:14px;">Callpad</div>
+          <label class="setting-toggle-row">
+            <div class="setting-toggle-info">
+              <span>Empty all Callpads on Clear</span>
+              <span class="setting-toggle-sub">Undo brings them back.</span>
+            </div>
+            <input type="checkbox" id="chkClearCallpadOnClear" class="custom-chk">
+          </label>
+
+          <div class="section-head" style="margin-top:14px;">SIM Swap</div>
+          <label class="setting-toggle-row">
+            <div class="setting-toggle-info">
+              <span>Send swaps automatically</span>
+              <span class="setting-toggle-sub">Skips the Send swap click when everything passes and there is no Key Comment.</span>
+            </div>
+            <input type="checkbox" id="chkSendSwap" class="custom-chk">
+          </label>
+          <div id="routineBox" hidden>
+            <p>Key Comments that Swap shows, but doesn&rsquo;t ask about:</p>
+            <div class="routine-list" id="routineList"></div>
+          </div>
+
+          <div class="section-head" style="margin-top:16px;">Configuration & Data</div>
+          <div style="display:flex;gap:6px;margin-bottom:8px;">
+            <button class="btn-action" id="btnExportData"
+              style="flex:1;display:flex;align-items:center;justify-content:center;gap:4px;">
+              <i data-lucide="download" style="width:12px;height:12px;"></i>
+              <span>Export Data</span>
+            </button>
+            <button class="btn-action" id="btnImportData"
+              style="flex:1;display:flex;align-items:center;justify-content:center;gap:4px;">
+              <i data-lucide="upload" style="width:12px;height:12px;"></i>
+              <span>Import Data</span>
+            </button>
+            <input type="file" id="importFileInput" accept=".json,application/json" style="display:none;">
+          </div>
+          <button class="btn-action" id="btnExportDebugLogs"
+            style="width:100%;margin-bottom:8px;display:flex;align-items:center;justify-content:center;gap:6px;">
+            <i data-lucide="bug" style="width:12px;height:12px;"></i>
+            <span>Export Debug Diagnostics</span>
+          </button>
+
+          <div class="section-head" style="margin-top:14px;">Shortcuts</div>
+          <button type="button" class="btn-action" id="btnShowShortcuts"
+            style="width:100%;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;">
+            <span style="display:flex;align-items:center;gap:6px;">
+              <i data-lucide="keyboard" style="width:12px;height:12px;"></i>
+              Shortcuts Cheatsheet
+            </span>
+            <kbd class="menu-kbd">?</kbd>
+          </button>
+
+          <button class="btn-action" id="btnResetAll"
+            style="width:100%;color:var(--color-danger);border-color:var(--border-line);display:flex;align-items:center;justify-content:center;gap:6px;">
+            <i data-lucide="rotate-ccw" style="width:12px;height:12px;"></i>
+            <span>Reset Vetting Types to Defaults</span>
+          </button>
+          <p id="appBuild" style="margin:14px 0 4px;text-align:center;font-size:11px;color:var(--text-muted);user-select:text;"></p>
+        </div>
+      </div>
+
+      <!-- Sub-view: My stats -->
+      <div class="view-sub" id="statsView" hidden>
+        <div class="view-header">
+          <button class="ibtn" id="btnBackStats" title="Back" aria-label="Back">
+            <i data-lucide="chevron-left" style="width:13px;height:13px;"></i>
+          </button>
+          <span class="view-title">My stats</span>
+        </div>
+        <div class="scroll-pane st" id="statsBody"></div>
+      </div>
+
+      <!-- Sub-view: Edit Vetting Items Screen -->
+      <div class="view-sub" id="editView" style="display:none;">
+        <div class="view-header">
+          <button class="ibtn" id="btnBackEdit" title="Back to main">
+            <i data-lucide="chevron-left" style="width:13px;height:13px;"></i>
+          </button>
+          <span class="view-title">Edit Vetting Items</span>
+        </div>
+        <div class="scroll-pane" style="padding:8px 10px;" id="editPane"></div>
+      </div>
+
+      <!-- Sub-view: Notes Screen -->
+      <div class="view-sub" id="notesView" style="display:none;">
+        <div class="view-header">
+          <button type="button" class="notes-btn" id="btnBackNotes" title="Back (Esc)" aria-label="Back">
+            <i data-lucide="chevron-left" style="width:16px;height:16px;"></i>
+          </button>
+          <div class="nb" id="notesBox"></div>
+          <button type="button" class="notes-btn" id="btnNewNote" title="New note" aria-label="New note">
+            <i data-lucide="plus" style="width:14px;height:14px;"></i>
+          </button>
+        </div>
+        <div class="note-text" id="noteQuillMount"></div>
+        <div class="note-edited" id="noteEdited"></div>
+        <div class="note-bar" id="noteBar">
+          <div class="note-formats" id="noteFormats" role="group" aria-label="Formatting">
+            <button type="button" data-format="bold" title="Bold (Ctrl+B)" aria-label="Bold (Ctrl+B)" aria-pressed="false"><b>B</b></button>
+            <button type="button" data-format="italic" title="Italic (Ctrl+I)" aria-label="Italic (Ctrl+I)" aria-pressed="false"><i>I</i></button>
+            <button type="button" data-format="underline" title="Underline (Ctrl+U)" aria-label="Underline (Ctrl+U)" aria-pressed="false"><u>U</u></button>
+            <button type="button" data-format="bullet" title="Bullets" aria-label="Bullets" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg></button>
+            <button type="button" data-format="ordered" title="Numbers" aria-label="Numbers" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 6h10M10 12h10M10 18h10M4 5l1.5-1v5M4 15.5c.3-1.3 2.6-1.3 2.6.2 0 1-2.6 2-2.6 3.3h2.7"/></svg></button>
+          </div>
+          <button type="button" class="note-copy" id="btnCopyNote"></button>
+        </div>
+      </div>
+
+      <!-- Sub-view: Quick SMS Screen -->
+      <div class="view-sub" id="quickSmsView" style="display:none;">
+        <div class="view-header">
+          <button class="ibtn" id="btnBackQuickSms" title="Back to main">
+            <i data-lucide="chevron-left" style="width:13px;height:13px;"></i>
+          </button>
+          <span class="view-title">Quick SMS</span>
+          <button class="ibtn primary" id="btnNewSmsTemplate" title="New SMS Template" aria-label="New SMS Template">
+            <i data-lucide="plus" style="width:13px;height:13px;"></i>
+          </button>
+        </div>
+        <div class="sms-search-bar" id="smsSearchBar">
+          <div class="sms-search-field">
+            <i data-lucide="search" class="sms-search-icon" style="width:12px;height:12px;"></i>
+            <input type="text" class="sms-search-input" id="smsSearchInput"
+              placeholder="Search SMS templates (Ctrl+F)..." autocomplete="off" spellcheck="false">
+            <button type="button" class="sms-search-clear" id="smsSearchClear" title="Clear search"
+              aria-label="Clear search" style="display:none;">
+              <i data-lucide="x" style="width:10px;height:10px;"></i>
+            </button>
+          </div>
+        </div>
+        <div class="sms-filter-tabs" id="smsFilterTabs">
+          <button type="button" class="sms-filter-tab active" data-filter="all">All</button>
+          <button type="button" class="sms-filter-tab" data-filter="diy">
+            <i data-lucide="zap" style="width:10px;height:10px;"></i>
+            <span>DIY Actions</span>
+          </button>
+          <button type="button" class="sms-filter-tab" data-filter="custom">Custom</button>
+        </div>
+        <div class="scroll-pane" style="padding:8px 10px;" id="quickSmsList"></div>
+      </div>
+
+      <!-- Sub-view: Quick Interaction Screen -->
+      <div class="view-sub" id="quickInteractionView" style="display:none;">
+        <div class="view-header">
+          <button class="ibtn" id="btnBackQuickInteraction" title="Back to main">
+            <i data-lucide="chevron-left" style="width:13px;height:13px;"></i>
+          </button>
+          <span class="view-title">Quick Interaction</span>
+          <button class="ibtn primary" id="btnNewInteractionTemplate" title="New Interaction Template"
+            aria-label="New Interaction Template">
+            <i data-lucide="plus" style="width:13px;height:13px;"></i>
+          </button>
+        </div>
+        <div class="scroll-pane" style="padding:8px 10px;" id="quickInteractionList"></div>
+      </div>
+    </div> <!-- /.views-root -->
+
+    <!-- A Key Comment that the swap waits at, in place of the buttons -->
+    <section class="ask-card" id="commentCard" role="group" aria-labelledby="commentTitle" hidden>
+      <div class="ask-box">
+        <header>
+          <i><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/><path d="M7 11h10M7 15h6M7 7h8"/></svg></i>
+          <div><b id="commentTitle">Key Comment</b><span id="commentWho"></span></div>
+        </header>
+        <p id="commentText" role="alert"></p>
+        <label><input type="checkbox" id="commentQuiet">Don&rsquo;t ask again, for any customer</label>
+        <div class="ask-pair">
+          <button type="button" id="commentDecline"><i data-lucide="ban" style="width:14px;height:14px;"></i>Decline</button>
+          <button type="button" id="commentGo"><i data-lucide="arrow-right" style="width:14px;height:14px;"></i>Continue swap</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Every message shows here, right above the buttons -->
+    <div class="msg-line" id="msgLine" role="status"></div>
+
+    <!-- Variable Fill Modal for Quick SMS / Quick Interaction -->
+    <div class="modal-overlay" id="varFillOverlay" style="display:none;"></div>
+    <div class="modal-card var-fill-modal" id="varFillModal" style="display:none;" role="dialog"
+      aria-label="Fill Variables">
+      <div class="modal-header">
+        <span class="modal-title" id="varFillTitle">Template</span>
+        <button type="button" class="modal-close-btn" id="varFillClose" title="Close" aria-label="Close">
+          <i data-lucide="x" style="width:12px;height:12px;"></i>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="var-inputs-list" id="varInputsList"></div>
+        <div class="var-preview-box">
+          <div class="var-preview-label">Live Preview</div>
+          <div class="var-preview-text" id="varPreviewText"></div>
+        </div>
+        <div class="var-modal-footer">
+          <button type="button" class="btn-action primary" id="btnCopyResolved"
+            style="display:flex;align-items:center;gap:5px;">
+            <i data-lucide="copy" style="width:12px;height:12px;"></i>
+            <span>Copy Text</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Template Create / Edit Modal -->
+    <div class="modal-overlay" id="templateEditOverlay" style="display:none;"></div>
+    <div class="modal-card template-edit-modal" id="templateEditModal" style="display:none;" role="dialog"
+      aria-label="Edit Template">
+      <div class="modal-header">
+        <span class="modal-title" id="templateEditModalTitle">Edit Template</span>
+        <button type="button" class="modal-close-btn" id="templateEditClose" title="Close" aria-label="Close">
+          <i data-lucide="x" style="width:12px;height:12px;"></i>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-form-group">
+          <label class="modal-field-label">Template Title</label>
+          <input type="text" class="modal-text-input" id="templateTitleInput" placeholder="e.g. Paybill Reversal"
+            autocomplete="off" spellcheck="false">
+        </div>
+        <div class="modal-form-group">
+          <label class="modal-field-label">Template Message (Use {VARIABLE} for dynamic fields)</label>
+          <textarea class="template-body-textarea" id="templateBodyInput"
+            placeholder="Jambo, kindly contact {ORGANIZATION} on {PHONE}..." autocomplete="off"
+            spellcheck="false"></textarea>
+          <div class="template-edit-meta-row">
+            <span class="sms-char-counter" id="templateCharCounter">0 / 160 characters (0 SMS)</span>
+            <span class="template-diy-link-notice" id="templateDiyLinkNotice" style="display:none;"></span>
+          </div>
+        </div>
+        <div class="modal-form-group" id="templateVarsSection" style="display:none;margin-top:6px;">
+          <label class="modal-field-label">Variable Defaults (Click to toggle Unpinned from History)</label>
+          <div class="template-vars-chips" id="templateVarsChips"></div>
+          <span style="font-size:10px;color:var(--text-dim);display:block;margin-top:4px;">
+            Unpinned variables will default to empty and not be saved to history across calls.
+          </span>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px;">
+          <button type="button" class="btn-action" id="btnCancelTemplate">Cancel</button>
+          <button type="button" class="btn-action primary" id="btnSaveTemplate">Save Template</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Callpad Floating Scratchpad -->
+    <div class="callpad-overlay" id="callPadOverlay" style="display:none;"></div>
+    <div class="callpad-popover" id="callPadPopover" style="display:none;" role="dialog" aria-label="Callpad"></div>
+
+    <!-- Quick notes -->
+    <div class="qn-overlay" id="quickNotesOverlay" hidden></div>
+    <div class="qn" id="quickNotes" role="dialog" aria-label="Quick notes" hidden></div>
+
+    <!-- Floating button: Quick notes, with Callpad sliding out of it -->
+    <div class="quick-dock" id="quickDock">
+      <button type="button" class="quick-main" id="quickMain" aria-label="Quick notes">
+        <i data-lucide="zap" style="width:16px;height:16px;"></i>
+      </button>
+      <div class="quick-now" id="quickNow"></div>
+      <button type="button" class="quick-pad" id="quickPad" title="Callpad (Alt+Shift+C)" aria-label="Callpad">
+        <i data-lucide="clipboard" style="width:16px;height:16px;"></i>
+      </button>
+      <button type="button" class="quick-book" id="quickBook" title="Notes (Alt+Shift+N)" aria-label="Notes" aria-pressed="false">
+        <i data-lucide="notebook" style="width:16px;height:16px;"></i>
+      </button>
+    </div>
+  </div> <!-- /#app -->
+
+  <script type="module" src="./panel.ts"></script>
+</body>
+
+</html>

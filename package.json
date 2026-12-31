@@ -1,0 +1,39 @@
+{
+  "name": "vetting-notepad",
+  "version": "4.3.2",
+  "packageManager": "pnpm@11.11.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "zip": "tsc && vite build && (cd dist && zip -FSr ../vetting-notepad.zip .)",
+    "check": "tsc --noEmit",
+    "check:standalone": "node scripts/verify-standalone.js",
+    "lint": "oxlint && node scripts/verify-standalone.js",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "devDependencies": {
+    "@crxjs/vite-plugin": "^2.7.1",
+    "@total-typescript/ts-reset": "^0.6.1",
+    "@types/chrome": "^0.0.306",
+    "@types/dompurify": "^3.2.0",
+    "@types/marked": "^6.0.0",
+    "jsdom": "^30.1.1",
+    "oxlint": "^1.81.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.2",
+    "vitest": "^5.0.3"
+  },
+  "dependencies": {
+    "dompurify": "^3.4.16",
+    "lucide": "^1.49.0",
+    "marked": "^18.0.14",
+    "quill": "^2.0.3"
+  }
+}
